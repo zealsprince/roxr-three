@@ -1,0 +1,171 @@
+// A landscape of 40,000 columns made of the music's spectrum: across, the
+// frequencies from 30 Hz on the left to 16 kHz on the right; going back, the
+// last three seconds, the newest row at the front. Coloured from the cover,
+// lit where it rises, and every hit sends a shock ring out across it.
+//
+// It keeps its own history texture, a row of the spectrum a frame written on
+// the CPU from `rox.spectrum.log`, and each column reads its height out of it
+// on the GPU. With no spectrum, as from an older rox, it builds the row from
+// the three bands instead.
+
+import type { Manifest, Visual } from "../src/visual.ts";
+
+export const manifest: Manifest = {
+  label: "Three Field",
+  description: "The music's spectrum as a landscape of 40,000 columns, coloured from the cover.",
+  cover: true,
+  spectrum: true,
+};
+
+const SIDE = 200;
+const SPACING = 0.1;
+const LOW_HZ = 30;
+const HIGH_HZ = 16000;
+
+const field: Visual = (three, rox) => {
+  const { TSL } = three;
+
+  const scene = new three.Scene();
+  const camera = new three.PerspectiveCamera(38, rox.width / rox.height, 0.1, 200);
+
+  // ── The history: one row per frame, written into a ring ──
+
+  const history = new Uint8Array(SIDE * SIDE);
+  const historyTexture = new three.DataTexture(history, SIDE, SIDE, three.RedFormat, three.UnsignedByteType);
+
+  // Nearest, so the newest row never blends into the oldest across the
+  // ring's seam.
+  historyTexture.magFilter = three.NearestFilter;
+  historyTexture.minFilter = three.NearestFilter;
+  historyTexture.needsUpdate = true;
+  let head = 0;
+
+  // Where each column reads the log row, in bins, and the lift that makes
+  // pink noise flat: 3 dB an octave in rox's window, as the guide suggests.
+  const columns = Array.from({ length: SIDE }, (_, x) => {
+    const hz = LOW_HZ * (HIGH_HZ / LOW_HZ) ** (x / (SIDE - 1));
+    return { bin: (128 * Math.log(hz / 20)) / Math.log(1000) - 0.5, lift: 0.056 * Math.log2(hz / 1000) };
+  });
+
+  const writeRow = () => {
+    head = (head + 1) % SIDE;
+    const row = history.subarray(head * SIDE, (head + 1) * SIDE);
+    const log = rox.spectrum?.log;
+
+    columns.forEach(({ bin, lift }, x) => {
+      let value: number;
+      if (log !== undefined) {
+        const lo = Math.max(Math.floor(bin), 0);
+        const t = bin - lo;
+        value = log[lo] + (log[Math.min(lo + 1, 127)] - log[lo]) * t + lift;
+      } else {
+        // Three soft humps where the bands sit, for a rox with no spectrum.
+        const at = x / (SIDE - 1);
+        const hump = (centre: number, v: number) => v * Math.exp(-(((at - centre) / 0.12) ** 2));
+        value = hump(0.12, rox.bass) + hump(0.5, rox.mid) + hump(0.8, rox.high);
+      }
+      row[x] = Math.round(Math.min(Math.max(value, 0), 1) * 255);
+    });
+    historyTexture.needsUpdate = true;
+  };
+
+  // ── The columns ──
+
+  const headUniform = TSL.uniform(0);
+  const time = TSL.uniform(0);
+  const ring = TSL.uniform(10);
+  const ringStrength = TSL.uniform(0);
+  const low = TSL.uniform(new three.Vector3());
+  const top = TSL.uniform(new three.Vector3());
+
+  // Before a cover comes, a 1 by 1 white stand-in, so the shader has a texture to read.
+  const blank = new three.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  blank.needsUpdate = true;
+  const coverNode = TSL.texture(blank);
+  const useCover = TSL.uniform(0);
+
+  // Each column's place on the grid comes from its index alone: x across
+  // the frequencies, y back through time.
+  const i = TSL.float(TSL.instanceIndex);
+  const cell = TSL.vec2(i.mod(SIDE), i.div(SIDE).floor());
+  const uv = cell.add(0.5).div(SIDE);
+  const ground = TSL.vec2(uv.x.sub(0.5), TSL.float(0.5).sub(uv.y)).mul(SIDE * SPACING);
+
+  // Row `cell.y` frames ago sits `cell.y` rows behind the head in the ring.
+  const row = headUniform.sub(cell.y).add(SIDE).mod(SIDE);
+  const level = TSL.texture(historyTexture, TSL.vec2(uv.x, row.add(0.5).div(SIDE))).r;
+
+  // Older rows sink a little, so the newest stands out at the front.
+  const age = uv.y;
+  const shock = ringStrength.mul(TSL.exp(ground.length().sub(ring).pow(2).mul(-3)));
+  const idle = TSL.sin(ground.x.mul(0.9).add(time.mul(0.7))).mul(0.5).add(0.5).mul(0.06);
+  const height = TSL.float(0.04).add(idle).add(level.mul(TSL.mix(3.2, 1.6, age))).add(shock);
+
+  const material = new three.MeshStandardNodeMaterial({ roughness: 0.45, metalness: 0.1 });
+  const local = TSL.positionLocal;
+  material.positionNode = TSL.vec3(
+    local.x.add(ground.x),
+    local.y.add(0.5).mul(height),
+    local.z.add(ground.y),
+  );
+
+  // The cover laid out across the field, or the palette: the accent low in
+  // the spectrum out to the highlight at the top, whiter where it rises.
+  const fromCover = coverNode.sample(TSL.vec2(uv.x, TSL.float(1).sub(uv.y))).rgb;
+  const fromPalette = TSL.mix(low, top, uv.x);
+  const base = TSL.mix(fromPalette, fromCover, useCover);
+  material.colorNode = TSL.mix(base, TSL.vec3(1, 1, 1), TSL.smoothstep(0.6, 3, height).mul(0.5));
+  material.emissiveNode = base.mul(level.mul(TSL.float(1).sub(age)).mul(0.5).add(shock.mul(0.8)));
+
+  const column = new three.BoxGeometry(SPACING * 0.82, 1, SPACING * 0.82);
+  const mesh = new three.InstancedMesh(column, material, SIDE * SIDE);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+
+  const key = new three.DirectionalLight(0xffffff, 2.2);
+  key.position.set(-6, 10, 8);
+  scene.add(key, new three.HemisphereLight(0xffffff, 0x202030, 0.9));
+
+  const fog = new three.Fog(0x000000, 14, 30);
+  scene.fog = fog;
+
+  const bloom = { strength: 0.35, radius: 0.4, threshold: 0.85 };
+  let sway = 0;
+
+  return {
+    scene,
+    camera,
+    bloom,
+    toneMapping: three.ACESFilmicToneMapping,
+    update(dt) {
+      const { palette } = rox;
+      scene.background = palette.stage ?? palette.background;
+      low.value.set(palette.accent.r, palette.accent.g, palette.accent.b);
+      top.value.set(palette.highlight.r, palette.highlight.g, palette.highlight.b);
+      fog.color.copy(scene.background);
+
+      if (rox.cover !== null && coverNode.value !== rox.cover) coverNode.value = rox.cover;
+      useCover.value = rox.cover !== null ? 1 : 0;
+
+      writeRow();
+      headUniform.value = head;
+      time.value = rox.elapsed;
+
+      // A hit starts a ring at the front; it runs back and fades.
+      if (rox.hit) {
+        ring.value = 0;
+        ringStrength.value = 0.3 + rox.beat * 0.6;
+      }
+      ring.value += dt * 9;
+      ringStrength.value *= Math.exp(-dt * 1.8);
+
+      // Seen from the front and above, leaning with the pointer.
+      const lean = rox.pointer ? (rox.pointer.x - 0.5) * 0.8 : Math.sin(rox.elapsed * 0.1) * 0.15;
+      sway += (lean - sway) * Math.min(dt * 2, 1);
+      camera.position.set(Math.sin(sway) * 17, 10, Math.cos(sway) * 17);
+      camera.lookAt(0, 0, -2);
+    },
+  };
+};
+
+export default field;

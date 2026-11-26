@@ -1,0 +1,209 @@
+# rox-three
+
+rox-three lets you write a visual for [rox](https://github.com/zealsprince/rox), a desktop music player, in Three.js. You write one module that builds a scene and animates it from a `rox` object holding the music's bass, mids, highs, beat and spectrum, the theme's colours and the playing track's cover. The host draws it with three's WebGPU renderer under Deno, with no browser, and hands each frame to rox as a renderer, in a Renderer panel or a render target on a canvas.
+
+## Requirements
+
+- [Deno](https://deno.com) 2.8 or later. rox starts each visual through it, looking for `deno` on its own PATH and in the folders listed under Program Folders on its Renderers settings page.
+- A GPU with a Vulkan driver on Linux. Deno's WebGPU finds the Vulkan loader (`libvulkan.so.1`) on the system's library path. NixOS keeps it off every default path, so there it has to come from the environment rox was started in, such as rox's or this repo's dev shell.
+- ffmpeg on PATH, for the headless preview's audio and clips. Python 3, for running a visual against rox's stand-in host.
+
+With Nix, `nix develop` (or direnv, through `.envrc`) gives you all of them.
+
+## Writing a visual
+
+A visual is one TypeScript file in `visuals/`. Its default export takes `three` and `rox`, builds a scene once, and returns it with an `update` the host calls before every frame:
+
+```ts
+import type { Manifest, Visual } from "../src/visual.ts";
+
+export const manifest: Manifest = {
+  label: "Pulse",
+  description: "A sphere that swells with the bass.",
+};
+
+const pulse: Visual = (three, rox) => {
+  const scene = new three.Scene();
+  const camera = new three.PerspectiveCamera(40, rox.width / rox.height, 0.1, 100);
+  camera.position.z = 5;
+
+  const material = new three.MeshStandardMaterial();
+  const ball = new three.Mesh(new three.SphereGeometry(1, 64, 32), material);
+  scene.add(ball, new three.DirectionalLight(0xffffff, 3));
+
+  return {
+    scene,
+    camera,
+    update(dt) {
+      scene.background = rox.palette.background;
+      material.color.copy(rox.palette.accent);
+      ball.scale.setScalar(1 + rox.bass * 0.4);
+      ball.rotation.y += dt * (0.2 + rox.level);
+    },
+  };
+};
+
+export default pulse;
+```
+
+`three` is the `three/webgpu` module, so every class is there, and `three.TSL` has the shading language for node materials. Take everything from it and import only types: the host, the headless preview and the browser page each hand a visual the three they run on, and a second copy imported by the visual would be a different three.
+
+Three visuals come with the repo. `visuals/hello.ts` is the smallest working one. `visuals/field.ts` draws the spectrum as a landscape of 40,000 columns moved on the GPU with TSL, keeping a history texture it writes a row of every frame. `visuals/bubbles.ts` reads the spectrum both ways a visual can: its glass bubbles each take a slice of `rox.spectrum.log` on the CPU, and its sky samples `rox.spectrum.texture` in a shader.
+
+The host owns the renderer, the picture's size and getting each frame to rox. A visual returns:
+
+| Field                     |                                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `scene`, `camera`         | What's drawn. A perspective camera's aspect is set to the picture's for you.                                                          |
+| `update(dt)`              | Called before each frame with the seconds since the last. Optional.                                                                   |
+| `bloom`                   | `{ strength, radius, threshold }`, three's bloom on bright pixels. Read every frame, so `update` can pulse it. Leave it out for none. |
+| `toneMapping`, `exposure` | three's tone mapping, `three.ACESFilmicToneMapping` and the like. None when left out.                                                 |
+
+The function can be `async` if building the scene needs to wait on something.
+
+### The manifest
+
+`manifest` says what the visual's package asks rox for. rox shows each ask on the card the user switches the renderer on with, and sends nothing a manifest doesn't ask for.
+
+| Field         |                                                                                                                                                                         |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`       | The name rox lists it under.                                                                                                                                            |
+| `description` | A sentence for the card.                                                                                                                                                |
+| `cover`       | `true` for `rox.cover`.                                                                                                                                                 |
+| `spectrum`    | `true` for `rox.spectrum`.                                                                                                                                              |
+| `rests`       | `true` to suggest that a new render target pause the visual while the music is paused or stopped. It only sets where the target's setting starts, and the user owns it. |
+
+Every package also gets the theme's palette and asks rox for five signals: three bands, a level, and a beat on the low band.
+
+### The `rox` object
+
+It's updated in place before every `update`, so a visual can hold on to it.
+
+| Field                    | Type                     |                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bass`, `mid`, `high`    | 0 to 1                   | 30 to 120 Hz, 250 Hz to 2 kHz and 2 to 8 kHz: from the spectrum when rox lends it, each the mean of the band's bins, or from the pool's bands. Each is spread over its own recent range, so a loud master still swings, then eased: quick to rise, slower to fall.                                                              |
+| `level`                  | 0 to 1                   | The whole spectrum's loudness, spread and eased the same way. From the spectrum, or the pool's level signal, or with neither the loudest band.                                                                                                                                                                                  |
+| `beat`                   | 0 to 1                   | A pulse: it jumps on a hit and falls back over a few frames. It's the highest beat, onset or trigger from the pool since the last frame, together with a beat detector of the host's own on the low end, which reads the spectrum when rox lends it.                                                                            |
+| `hit`                    | boolean                  | True on the one frame a hit lands, for starting something.                                                                                                                                                                                                                                                                      |
+| `spectrum`               | object or null           | The music's spectrum, below. Null when rox lent none.                                                                                                                                                                                                                                                                           |
+| `signals`                | array                    | Every signal in the user's pool, raw: `name`, `kind`, `low` and `high` in Hz, `value`, and `peak`, the highest since the last frame.                                                                                                                                                                                            |
+| `signal(nameOrIndex)`    | 0 to 1                   | One pool signal's newest value, 0 when there's none.                                                                                                                                                                                                                                                                            |
+| `time`                   | seconds                  | The playing position, as rox last sent it.                                                                                                                                                                                                                                                                                      |
+| `playing`                | boolean                  | Whether music is playing, as rox says on each signals line. An older rox doesn't say, and then it's whether the position is moving.                                                                                                                                                                                             |
+| `phase`                  | seconds                  | Seconds of music played, or the pool's running total when it has one. A clock that only moves with the music.                                                                                                                                                                                                                   |
+| `palette`                | object                   | The theme's colours as three `Color`s: `background`, `surface`, `text`, `muted`, `accent`, `highlight`; `stage`, the solid colour around a canvas's items, and `artPrimary` and `artSecondary`, the cover's colours under song theming, when rox sends them, null otherwise; and `dark`. A change of theme eases in over 0.6 s. |
+| `cover`                  | `DataTexture` or null    | The playing track's cover, 256 by 256, upright for three's UVs. Its `version` goes up when it changes, and `cover.image.data` holds the pixels.                                                                                                                                                                                 |
+| `pointer`                | `{ x, y, down }` or null | The pointer over the picture, 0 to 1 from the top left.                                                                                                                                                                                                                                                                         |
+| `width`, `height`        | pixels                   | The picture's size.                                                                                                                                                                                                                                                                                                             |
+| `dt`, `frame`, `elapsed` |                          | Seconds since the last frame, frames drawn, and seconds since the visual started. `elapsed` keeps going with nothing playing.                                                                                                                                                                                                   |
+
+With nothing playing, rox stops sending signals. A second later every band, the level and the beat settle to 0, so a visual should still move on `elapsed` and look right at rest.
+
+The pool's bands are chosen by kind and frequency, never by name: the pool is the user's, and they can rename or remove anything. rox offers to add the five signals the package asks for when the pool lacks them.
+
+### The spectrum
+
+`rox.spectrum` holds how loud each frequency is, read from rox's shared memory once a frame. Every value runs from 0 to 1 over rox's -66 to -12 dB window, and it's all zeros with nothing playing. rox writes each FFT as it is, so the host smooths both rows on its own clock, rising at about 21 a second and falling at about 6, the rates of a pool band at its default Response.
+
+| Field     |                                                                                                                                                                                                                                                                              |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `log`     | `Float32Array(128)`, evenly spaced in pitch from 20 Hz to 20 kHz. Bin `i` starts at `20 * 1000 ** (i / 128)` Hz, so 100 Hz is bin 29 and 1 kHz bin 72.                                                                                                                       |
+| `linear`  | `Float32Array(512)`, 21.533 Hz apart from 0 Hz, the layout ShaderToy-style audio shaders read.                                                                                                                                                                               |
+| `texture` | Both rows as one `DataTexture`, 512 by 2, a byte a texel in the red channel, filtered linearly. The log row is the bottom row, stretched across the width: sample it at `v = 0.25`, with `u = (bin + 0.5) / 128` landing on a bin's centre. The linear row is at `v = 0.75`. |
+
+A byte in the red channel is a format every WebGPU and WebGL 2 device can filter, which a float texture isn't, and it's a fifth of a decibel of rox's window, finer than a picture shows. In TSL:
+
+```ts
+const spectrum = TSL.texture(rox.spectrum.texture);
+const loud = spectrum.sample(TSL.vec2(TSL.screenUV.x, 0.25)).r;
+```
+
+A peak in a wide bin reads noise louder than a narrow one does, so the top of the log row reads higher than its music sounds. Adding `0.056 * Math.log2(hz / 1000)` to a bin at `hz` makes pink noise flat, as `field` does.
+
+## Previewing
+
+### Headless, to frames or a clip
+
+```sh
+deno task preview visuals/field.ts track.flac --seconds 20 --start 60 --video field.mp4
+deno task preview visuals/bubbles.ts --seconds 10 --every 2 --palette aqua
+deno task preview visuals/field.ts --at 1,4.5,9 --switch aero-night@5 --cover sunset
+```
+
+This renders without rox and without a window. Given an audio file, ffmpeg decodes it into memory and a fake rox works out what rox would send from it: a 2048-point FFT; each band's loudest bin in a -66 to -12 dB window, smoothed at Response 30, with rox's beat and onset rules; and the spectrum's two rows, worked out the way rox's guide describes them, for a visual whose manifest asks. Without a file it plays a synthetic piece made in code, whose first two seconds play nothing so the visual's rest shows. Frames go to `frames/preview/<visual>/` as numbered PPM files, or with `--video` straight into an MP4 with the audio. It prints how long the visual's update and three's draw took a frame. `--help` lists the options: the size, palettes and switches between them, a stop, a cover, pointer moves and clicks, and the spectrum turned on or off whatever the manifest says.
+
+### In your browser, while you write
+
+```sh
+deno task dev
+```
+
+Then open http://127.0.0.1:8173. The page runs the same visual with three's normal renderer (WebGPU, or WebGL 2 where the browser has no WebGPU) and feeds it a fake rox from an audio file you pick, through the browser's own analyser, spectrum included. You can pick a palette and a cover image too. Saving a visual swaps it in without a reload. The server bundles the page and each visual with `deno bundle` and listens on 127.0.0.1 only.
+
+### Against rox's stand-in host
+
+rox ships a stand-in for itself, `examples/renderers/standin.py` in its repository. It lends a renderer the shared memory, a test cover and a synthetic spectrum the way rox does, writes rox's lines from a scripted piece, pauses and resumes, closes stdin, checks every frame as rox would and saves the frames asked for. `tools/measure.py` runs it unchanged and adds what it doesn't measure: the renderer's CPU while drawing and while paused, its memory over the run, and the host's own frame rate and main thread time.
+
+```sh
+deno task package field
+python3 tools/measure.py --standin ../rox/examples/renderers/standin.py \
+  --seconds 30 --size 1920x1080 --spectrum --palette --cover dist/rox-three-field
+```
+
+Every option but `--standin` is the stand-in's own: `--dump 300,900 --dump-dir frames` saves frames by number. Linux only.
+
+## Packaging and installing into rox
+
+```sh
+deno task package field
+```
+
+This lays out `dist/rox-three-field/`, one package per visual, since rox has no way to hand a renderer a setting:
+
+- `plugin.json`, a renderer asking for the palette, the five signals, and the cover, the spectrum and resting when the visual's manifest says so.
+- `rox-three.js`, the host, the visual and three bundled into one file by `deno bundle`, so nothing is fetched when rox starts it.
+- `bin/rox-three`, the launcher. rox runs it with the bundle's full path and finds it in the package's `bin/` first. It runs Deno with `--cached-only --no-remote --no-npm --no-config`, the network denied, reading its own folder, the `ROX_` variables and FFI.
+
+`tools/package.ts` takes a path to a visual anywhere and `--id` for the package's id, and writes into the working folder's `dist/`, so another repo can package its own visual with a copy of this one.
+
+FFI is how the host maps rox's shared memory, and a program with FFI can do anything its user can. Deno's permissions are no sandbox for this program.
+
+To install it:
+
+1. In rox, open Settings > Renderers and press Reveal Folder.
+2. Copy `dist/rox-three-field` into that folder. It lists on the Renderers page, switched off.
+3. Add a Renderer panel (an empty window offers one, and the Panels menu in design mode lists it under Visualizers), press Pick a Renderer and pick Three Field. Its card says what it gets. Switch On starts it, and rox offers to add the signals it follows.
+
+Or on a canvas, in design mode: right-click the stage and pick Add Render Target > Three Field.
+
+The packages folder has to be on a filesystem that lets programs run. If the renderer stops with "deno: not found" in rox's log (F12 opens it), rox's PATH doesn't reach Deno: add the folder `deno` is in, which `dirname $(command -v deno)` prints, to Program Folders on the Renderers page.
+
+## Costs
+
+Measured on 2026-11-26 on a Ryzen 9 5950X with a Radeon RX 6800 XT (RADV, Linux 6.18), Deno 2.8.3 and three 0.187.0. Each packaged visual ran for 30 seconds under rox's stand-in with the cover, the spectrum and the palette lent, through `tools/measure.py`, with other work on the machine (load average 1.5 to 3.5 by `uptime`):
+
+| Visual  | Size      | Frames a second | Main thread a frame | Worst frame | CPU | RSS           | Torn or refused |
+| ------- | --------- | --------------- | ------------------- | ----------- | --- | ------------- | --------------- |
+| Hello   | 1280x720  | 60              | 2.3 ms              | 6.0 ms      | 17% | 238 to 287 MB | 0               |
+| Hello   | 1920x1080 | 60              | 3.4 ms              | 13.4 ms     | 24% | 205 to 259 MB | 0               |
+| Field   | 1280x720  | 60              | 3.0 ms              | 6.5 ms      | 25% | 239 to 302 MB | 0               |
+| Field   | 1920x1080 | 60              | 3.6 ms              | 17.1 ms     | 24% | 213 to 273 MB | 0               |
+| Bubbles | 1280x720  | 60              | 2.8 ms              | 6.9 ms      | 21% | 248 to 309 MB | 0               |
+| Bubbles | 1920x1080 | 60              | 3.6 ms              | 10.6 ms     | 27% | 221 to 281 MB | 0               |
+
+The main thread is three's draw on the CPU plus the copy into rox's slot, without the wait on the readback. CPU is one core at 100%. Paused, the host draws nothing and took under 1%, and every run exited within the 200 ms rox allows after stdin closes. In a real rox (a release build in a headless compositor at 1920x1080), Field in a Renderer panel at 1280x720 ran at 60 frames a second, with rox at 15% and Deno at 30%.
+
+## Limits
+
+- Frames go through shared memory only. rox can lend a renderer a GPU texture on Linux, but WebGPU has no way to import outside memory, so every frame is read back from the GPU and copied into rox's slot.
+- A frame reaches rox two to three frames after it was drawn: the host reads back the frame from two frames earlier, so it never waits on the GPU.
+- A new render target is 1280 by 720. Any size from 16 by 16 to 3840 by 2160 works, at any aspect.
+- The host paces itself at 60 frames a second, since rox doesn't say the display's rate.
+
+## Platforms
+
+Linux is where it's built and tested. macOS lends the shared memory the same way, and the host maps it through the same code with macOS's libc, but it has never run there. Windows lends section handles that need `MapViewOfFile`, which the host doesn't have: it exits with a message saying so. The launcher is a shell script, so Windows would need its own. The browser preview has been type-checked and served, but never opened in a browser.
+
+## Licence
+
+MIT or Apache-2.0, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`.

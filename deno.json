@@ -1,0 +1,26 @@
+{
+  "imports": {
+    "three": "npm:three@0.187.0",
+    "three/": "npm:/three@0.187.0/",
+    "@types/three": "npm:@types/three@0.187.0"
+  },
+  "nodeModulesDir": "auto",
+  "tasks": {
+    "run": "deno run --allow-ffi --allow-env=ROX_RENDER_API,ROX_FRAMES_WIDTH,ROX_FRAMES_HEIGHT,ROX_FRAMES_FD,ROX_COVER_FD,ROX_SPECTRUM_FD --allow-read --deny-net --v8-flags=--expose-gc tools/run.ts",
+    "preview": "deno run --allow-read --allow-write=frames --allow-run=ffmpeg --allow-env --deny-net --v8-flags=--expose-gc preview/headless.ts",
+    "dev": "deno run --allow-read --allow-net=127.0.0.1:8173 --allow-run=deno --allow-env tools/dev.ts",
+    "package": "deno run --allow-read --allow-write=dist,.cache --allow-run=deno --allow-env tools/package.ts",
+    "check": "deno check src/ visuals/ preview/ tools/ tests/",
+    "test": "deno test --allow-read tests/"
+  },
+  "fmt": {
+    "lineWidth": 110,
+    "proseWrap": "preserve"
+  },
+  "exclude": [
+    "dist/",
+    "frames/",
+    ".cache/",
+    "node_modules/"
+  ]
+}

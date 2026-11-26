@@ -1,0 +1,139 @@
+import { assertEquals } from "./assert.ts";
+import { Lines, parse } from "../src/wire.ts";
+
+// Every line the guide lists under "rox to the renderer", as written there.
+const GUIDE = {
+  hello: '{"hello":1,"width":1280,"height":720,"handle":0}',
+  helloCover: '{"hello":1,"width":1280,"height":720,"handle":0,"cover":{"fd":4,"width":256,"height":256}}',
+  helloSpectrum:
+    '{"hello":1,"width":1280,"height":720,"handle":0,"spectrum":{"fd":4,"bytes":4096,"log_bins":128,"linear_bins":512,"rate":62.5}}',
+  helloTexture:
+    '{"hello":1,"width":1920,"height":1080,"handle":0,"texture":{"fd":4,"width":1920,"height":1080,"allocation_size":8847360,"memory_type":0,"handle_type":"opaque-fd","format":37,"view_formats":[43,37],"flags":8,"usage":31,"tiling":0,"layout":1,"device_uuid":"00000000100000000000000000000000","driver_uuid":"414d442d4d4553412d44525600000000"}}',
+  pool:
+    '{"pool":[{"id":1,"name":"Kick","kind":"band","low":30,"high":120},{"id":2,"name":"onset 30-120 Hz","kind":"onset","low":30,"high":120},{"id":3,"name":"level","kind":"level"},{"id":4,"name":"total of 1","kind":"aggregate"}]}',
+  signals: '{"signals":[0.3958,0.0,1.0],"time":4.224,"playing":true}',
+  pointer: '{"pointer":{"kind":"move","x":0.27,"y":0.36}}',
+  palette:
+    '{"palette":{"background":"#121212","surface":"#181818","text":"#c0c0c0","muted":"#808080","accent":"#ffb300","highlight":"#facc15","dark":true,"stage":"#121212"}}',
+  cover: '{"cover":2}',
+  coverNull: '{"cover":null}',
+  pause: '{"pause":true}',
+};
+
+Deno.test("hello, with and without a cover or a spectrum, and with a texture this host ignores", () => {
+  const plain = { type: "hello" as const, width: 1280, height: 720, handle: 0, cover: null, spectrum: null };
+  assertEquals(parse(GUIDE.hello), plain);
+  assertEquals(parse(GUIDE.helloCover), {
+    ...plain,
+    cover: { fd: 4, handle: null, width: 256, height: 256 },
+  });
+  assertEquals(parse(GUIDE.helloSpectrum), { ...plain, spectrum: { fd: 4, handle: null, bytes: 4096 } });
+  assertEquals(parse(GUIDE.helloTexture), { ...plain, width: 1920, height: 1080 });
+});
+
+Deno.test("the pool keeps names, kinds and bands, and an aggregate has no band", () => {
+  assertEquals(parse(GUIDE.pool), {
+    type: "pool",
+    entries: [
+      { name: "Kick", kind: "band", low: 30, high: 120 },
+      { name: "onset 30-120 Hz", kind: "onset", low: 30, high: 120 },
+      { name: "level", kind: "level", low: null, high: null },
+      { name: "total of 1", kind: "aggregate", low: null, high: null },
+    ],
+  });
+  assertEquals(parse('{"pool":[]}'), { type: "pool", entries: [] });
+});
+
+Deno.test("signals, the pointer, the palette, the cover and pause", () => {
+  assertEquals(parse(GUIDE.signals), { type: "signals", values: [0.3958, 0, 1], time: 4.224, playing: true });
+  assertEquals(parse('{"signals":[],"time":0,"playing":false}'), {
+    type: "signals",
+    values: [],
+    time: 0,
+    playing: false,
+  });
+  // An older rox sent no `playing`.
+  assertEquals(parse('{"signals":[0.5],"time":1}'), {
+    type: "signals",
+    values: [0.5],
+    time: 1,
+    playing: null,
+  });
+  assertEquals(parse(GUIDE.pointer), { type: "pointer", kind: "move", x: 0.27, y: 0.36, button: null });
+  assertEquals(parse('{"pointer":{"kind":"down","x":0.5,"y":0.5,"button":"left"}}'), {
+    type: "pointer",
+    kind: "down",
+    x: 0.5,
+    y: 0.5,
+    button: "left",
+  });
+  assertEquals(parse('{"pointer":{"kind":"leave"}}'), {
+    type: "pointer",
+    kind: "leave",
+    x: null,
+    y: null,
+    button: null,
+  });
+  assertEquals(parse(GUIDE.palette), {
+    type: "palette",
+    palette: {
+      background: "#121212",
+      surface: "#181818",
+      text: "#c0c0c0",
+      muted: "#808080",
+      accent: "#ffb300",
+      highlight: "#facc15",
+      dark: true,
+      stage: "#121212",
+      artPrimary: null,
+      artSecondary: null,
+    },
+  });
+  assertEquals(parse(GUIDE.cover), { type: "cover", seq: 2 });
+  assertEquals(parse(GUIDE.coverNull), { type: "cover", seq: null });
+  assertEquals(parse(GUIDE.pause), { type: "pause", paused: true });
+  assertEquals(parse('{"pause":false}'), { type: "pause", paused: false });
+});
+
+Deno.test("art colours come under their own names", () => {
+  const line = parse(
+    '{"palette":{"accent":"#ff0000","art_primary":"#3050d0","art_secondary":"#d03050","dark":false}}',
+  );
+  if (line.type !== "palette") throw new Error(line.type);
+  assertEquals([line.palette.artPrimary, line.palette.artSecondary, line.palette.dark], [
+    "#3050d0",
+    "#d03050",
+    false,
+  ]);
+});
+
+Deno.test("anything else is unknown and skipped", () => {
+  for (const line of ['{"tempo":128}', "not json", "[1,2]", "42", "", '{"cover":"big"}', '{"pause":"yes"}']) {
+    assertEquals(parse(line), { type: "unknown" }, line);
+  }
+});
+
+Deno.test("lines come whole however the chunks fall, multi-byte text included", () => {
+  const text =
+    `${GUIDE.hello}\n{"pool":[{"name":"Bässe ♪","kind":"band","low":30,"high":120}]}\n${GUIDE.pause}\n`;
+  const bytes = new TextEncoder().encode(text);
+
+  for (const size of [1, 2, 3, 7, 64, bytes.length]) {
+    const lines = new Lines();
+    const got: string[] = [];
+    for (let at = 0; at < bytes.length; at += size) got.push(...lines.push(bytes.slice(at, at + size)));
+    assertEquals(got, text.split("\n").slice(0, 3), `chunks of ${size}`);
+  }
+});
+
+Deno.test("a pool line far past a pipe's atomic size arrives whole", () => {
+  const entries = Array.from({ length: 4000 }, (_, i) => `{"id":${i},"name":"band ${i + 20}-${i + 40} Hz"}`);
+  const line = `{"pool":[${entries.join(",")}]}\n`;
+  const bytes = new TextEncoder().encode(line);
+  const lines = new Lines();
+  const got: string[] = [];
+
+  for (let at = 0; at < bytes.length; at += 4096) got.push(...lines.push(bytes.subarray(at, at + 4096)));
+  const message = parse(got[0]);
+  assertEquals(message.type === "pool" ? message.entries.length : 0, 4000);
+});

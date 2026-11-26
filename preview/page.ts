@@ -1,0 +1,168 @@
+/// <reference lib="dom" />
+// The browser preview, for writing a visual: the same visual module, drawn
+// by three on a real canvas and fed a fake rox from an audio file you pick.
+// `deno task dev` serves it and swaps the visual in again whenever you save.
+
+import * as THREE from "three/webgpu";
+
+import { FFT_SIZE } from "../src/fft.ts";
+import { Hub } from "../src/hub.ts";
+import { LINEAR_BINS, LOG_BINS } from "../src/layout.ts";
+import { RoxState } from "../src/rox.ts";
+import { rowsFromDb } from "../src/spectrum.ts";
+import { Stage } from "../src/stage.ts";
+import type { Manifest, Visual } from "../src/visual.ts";
+import { PALETTES } from "./palettes.ts";
+
+/**
+ * An AnalyserNode applies a Blackman window and divides by the FFT's size,
+ * which puts a full-scale sine at about -13.6 dB. rox measures against a
+ * full-scale sine, so this brings the two together.
+ */
+const ANALYSER_TO_FULL_SCALE = -20 * Math.log10(0.42 / 2);
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("view");
+const visualSelect = $<HTMLSelectElement>("visual");
+const paletteSelect = $<HTMLSelectElement>("palette");
+const audio = $<HTMLAudioElement>("audio");
+const status = $<HTMLSpanElement>("status");
+
+const renderer = new THREE.WebGPURenderer({ canvas, antialias: false });
+await renderer.init();
+renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio, 2));
+
+const size = () =>
+  [canvas.clientWidth, canvas.clientHeight].map((v) => Math.round(v * renderer.getPixelRatio()));
+const [width, height] = size();
+const state = new RoxState(THREE, width, height);
+const hub = new Hub();
+state.take({ type: "pool", entries: hub.pool });
+
+let stage: Stage | null = null;
+let version = 0;
+
+/** Frees what an old scene holds on the GPU before the new one replaces it. */
+function dispose(scene: THREE.Scene): void {
+  scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    mesh.geometry?.dispose();
+    for (const material of [mesh.material].flat()) material?.dispose();
+  });
+}
+
+async function load(name: string): Promise<void> {
+  try {
+    const module: { default: Visual; manifest?: Manifest } = await import(
+      `/visual/${name}.js?v=${++version}`
+    );
+
+    // rox lends the spectrum only to a visual that asks. Once lent it stays
+    // for the page's life, which a visual that doesn't ask simply ignores.
+    if (module.manifest?.spectrum) state.lendSpectrum();
+    const scene = await module.default(THREE, state.rox);
+    if (stage !== null) dispose(stage.visual.scene);
+
+    stage = new Stage(THREE, renderer, scene);
+    stage.resize(state.rox.width, state.rox.height);
+    status.textContent = `${name} loaded`;
+  } catch (error) {
+    // A broken save leaves the last working visual running.
+    status.textContent = `${name}: ${error}`;
+    console.error(error);
+  }
+}
+
+function resize(): void {
+  renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+  const [w, h] = size();
+  state.resize(w, h);
+  stage?.resize(w, h);
+}
+globalThis.addEventListener("resize", resize);
+resize();
+
+// ── The music ──
+
+let analyser: AnalyserNode | null = null;
+// An AnalyserNode hands back FFT_SIZE / 2 bins. rox's FFT has one more, at
+// the top, which nothing here reads past the linear row's 11 kHz.
+const spectrum = new Float32Array(FFT_SIZE / 2);
+const log = new Float32Array(LOG_BINS);
+const linear = new Float32Array(LINEAR_BINS);
+
+audio.addEventListener("play", () => {
+  if (analyser !== null) return;
+
+  // An AudioContext can only start from a user's gesture, and play is one.
+  const context = new AudioContext();
+  analyser = context.createAnalyser();
+  analyser.fftSize = FFT_SIZE;
+  analyser.smoothingTimeConstant = 0;
+  context.createMediaElementSource(audio).connect(analyser);
+  analyser.connect(context.destination);
+});
+
+$<HTMLInputElement>("audio-file").addEventListener("change", (event) => {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  if (file !== undefined) audio.src = URL.createObjectURL(file);
+});
+
+// ── The theme and the cover ──
+
+for (const name of Object.keys(PALETTES)) paletteSelect.add(new Option(name, name));
+paletteSelect.addEventListener("change", () => {
+  state.take({ type: "palette", palette: PALETTES[paletteSelect.value] });
+});
+state.take({ type: "palette", palette: PALETTES[paletteSelect.value] });
+
+$<HTMLInputElement>("cover-file").addEventListener("change", async (event) => {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  if (file === undefined) return;
+
+  // Fitted into 256 by 256 and centred on transparency, as rox does.
+  const image = await createImageBitmap(file);
+  const square = new OffscreenCanvas(256, 256);
+  const context = square.getContext("2d")!;
+  const scale = 256 / Math.max(image.width, image.height);
+  const [w, h] = [image.width * scale, image.height * scale];
+  context.drawImage(image, (256 - w) / 2, (256 - h) / 2, w, h);
+  state.cover(new Uint8Array(context.getImageData(0, 0, 256, 256).data.buffer));
+});
+
+// ── The visual, and swapping it on save ──
+
+const names: string[] = await (await fetch("/visuals.json")).json();
+for (const name of names) visualSelect.add(new Option(name, name));
+visualSelect.addEventListener("change", () => load(visualSelect.value));
+await load(visualSelect.value);
+
+new EventSource("/events").addEventListener("message", () => load(visualSelect.value));
+
+let last = performance.now();
+renderer.setAnimationLoop((now: number) => {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+
+  // rox sends signals only while music plays.
+  if (analyser !== null && !audio.paused) {
+    analyser.getFloatFrequencyData(spectrum);
+    for (let k = 0; k < spectrum.length; k++) spectrum[k] += ANALYSER_TO_FULL_SCALE;
+
+    const binHz = analyser.context.sampleRate / FFT_SIZE;
+    const values = hub.step(spectrum, binHz, dt);
+    state.take({ type: "signals", values, time: audio.currentTime, playing: true });
+
+    if (state.rox.spectrum !== null) {
+      rowsFromDb(spectrum, binHz, log, linear);
+      state.spectrum(log, linear, true);
+    }
+  } else if (state.rox.spectrum !== null) {
+    // rox writes zeros once playback stops and leaves the block alone.
+    state.spectrum(log.fill(0), linear.fill(0), false);
+  }
+
+  state.step(dt);
+  stage?.visual.update?.(dt);
+  stage?.render();
+});

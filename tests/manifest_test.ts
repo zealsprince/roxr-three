@@ -1,0 +1,39 @@
+import { assert, assertEquals } from "./assert.ts";
+import { pluginJson } from "../tools/manifest.ts";
+
+const info = (manifest: Record<string, unknown>) => ({
+  id: "rox-three-test",
+  version: "0.1.0",
+  author: "zealsprince",
+  manifest: { label: "Test", description: "A test.", ...manifest },
+});
+
+type Renderer = Record<string, unknown> & { signals: { kind: string; low?: number; high?: number }[] };
+const renderer = (json: Record<string, unknown>) => (json.capabilities as { renderer: Renderer }).renderer;
+
+Deno.test("a manifest asking for the spectrum gets `spectrum: true`, and one that doesn't gets no key", () => {
+  assertEquals(renderer(pluginJson(info({ spectrum: true }))).spectrum, true);
+  assert(!("spectrum" in renderer(pluginJson(info({})))), "no key without the ask");
+  assert(!("spectrum" in renderer(pluginJson(info({ spectrum: false })))), "no key for false");
+});
+
+Deno.test("the cover and rests are written the same way, and the palette always", () => {
+  const all = renderer(pluginJson(info({ cover: true, rests: true })));
+  assertEquals([all.cover, all.rests, all.palette, all.label], [true, true, true, "Test"]);
+
+  const none = renderer(pluginJson(info({})));
+  assertEquals(["cover" in none, "rests" in none, "gpu" in none], [false, false, false]);
+});
+
+Deno.test("the signals: three bands, a level, and a beat on the low band", () => {
+  const signals = renderer(pluginJson(info({}))).signals;
+  assertEquals(signals.map((s) => s.kind), ["band", "band", "band", "level", "beat"]);
+  assertEquals([signals[4].low, signals[4].high], [30, 120]);
+  assert(!("low" in signals[3]), "a level has no band");
+});
+
+Deno.test("the top level holds only the keys rox's manifest knows", () => {
+  const json = pluginJson(info({}));
+  assertEquals(Object.keys(json).sort(), ["api", "capabilities", "entry", "id", "meta", "name", "version"]);
+  assertEquals(json.entry, { script: { path: "rox-three.js", interpreter: "rox-three" } });
+});
