@@ -29,6 +29,13 @@ canvas {
   gap: 6px;
   align-items: center;
 }
+#settings {
+  display: contents;
+}
+#bar output {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+}
 #bar audio {
   height: 32px;
   flex: 1 1 260px;

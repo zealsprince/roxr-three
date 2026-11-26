@@ -9,9 +9,10 @@ import { FFT_SIZE } from "../src/fft.ts";
 import { Hub } from "../src/hub.ts";
 import { LINEAR_BINS, LOG_BINS } from "../src/layout.ts";
 import { RoxState } from "../src/rox.ts";
+import type { Setting, SettingValue } from "../src/settings.ts";
 import { rowsFromDb } from "../src/spectrum.ts";
 import { Stage } from "../src/stage.ts";
-import type { Manifest, Visual } from "../src/visual.ts";
+import type { Manifest, Visual, VisualScene } from "../src/visual.ts";
 import { PALETTES } from "./palettes.ts";
 
 /**
@@ -27,6 +28,7 @@ const visualSelect = $<HTMLSelectElement>("visual");
 const paletteSelect = $<HTMLSelectElement>("palette");
 const audio = $<HTMLAudioElement>("audio");
 const status = $<HTMLSpanElement>("status");
+const settingsBar = $<HTMLDivElement>("settings");
 
 const renderer = new THREE.WebGPURenderer({ canvas, antialias: false });
 await renderer.init();
@@ -60,7 +62,15 @@ async function load(name: string): Promise<void> {
     // rox lends the spectrum only to a visual that asks. Once lent it stays
     // for the page's life, which a visual that doesn't ask simply ignores.
     if (module.manifest?.spectrum) state.lendSpectrum();
-    const scene = await module.default(THREE, state.rox);
+
+    // A value the user set that the new declaration still takes is kept, as
+    // rox keeps a target's stored values across a changed manifest.
+    const declared = module.manifest?.settings ?? [];
+    state.declare(declared);
+    state.changedSettings();
+    controls(declared);
+
+    const scene = await module.default(THREE, state.rox) as VisualScene;
     if (stage !== null) dispose(stage.visual.scene);
 
     stage = new Stage(THREE, renderer, scene);
@@ -78,9 +88,58 @@ function resize(): void {
   const [w, h] = size();
   state.resize(w, h);
   stage?.resize(w, h);
+  stage?.visual.resize?.(state.rox);
 }
 globalThis.addEventListener("resize", resize);
 resize();
+
+// ── The visual's settings, a control for each the manifest declares ──
+
+/** Sets one setting the way a settings line does: the whole set, one of them changed. */
+function set(key: string, value: SettingValue): void {
+  state.takeSettings({ ...state.rox.settings, [key]: value });
+}
+
+function controls(declared: readonly Setting[]): void {
+  settingsBar.replaceChildren();
+
+  for (const setting of declared) {
+    const label = document.createElement("label");
+    label.append(setting.title, " ");
+    const now = state.rox.settings[setting.key];
+
+    if (setting.type === "enum") {
+      const select = document.createElement("select");
+      for (const choice of setting.choices) select.add(new Option(choice.label, choice.value));
+      select.value = String(now);
+      select.addEventListener("change", () => set(setting.key, select.value));
+      label.append(select);
+    } else if (setting.type === "bool") {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = now === true;
+      box.addEventListener("change", () => set(setting.key, box.checked));
+      label.append(box);
+    } else {
+      // A range with no step of its own moves in hundredths of it.
+      const range = document.createElement("input");
+      range.type = "range";
+      range.min = String(setting.min);
+      range.max = String(setting.max);
+      range.step = String(setting.step ?? (setting.max - setting.min) / 100);
+      range.value = String(now);
+      const shown = document.createElement("output");
+      shown.value = String(now);
+      range.addEventListener("input", () => {
+        set(setting.key, Number(range.value));
+        shown.value = String(state.rox.settings[setting.key]);
+      });
+      label.append(range, shown);
+    }
+
+    settingsBar.append(label);
+  }
+}
 
 // ── The music ──
 
@@ -161,6 +220,9 @@ renderer.setAnimationLoop((now: number) => {
     // rox writes zeros once playback stops and leaves the block alone.
     state.spectrum(log.fill(0), linear.fill(0), false);
   }
+
+  const changed = state.changedSettings();
+  if (changed.length > 0) stage?.visual.settings?.(state.rox, changed);
 
   state.step(dt);
   stage?.visual.update?.(dt);

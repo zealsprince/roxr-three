@@ -4,17 +4,42 @@
 // CPU, and the sky samples `rox.spectrum.texture` in its shader. The glass is
 // three's physical material reflecting an environment made in code.
 
-import type { Manifest, Visual } from "../src/visual.ts";
+import type { Manifest, SettingsOf, Visual } from "../src/visual.ts";
 
-export const manifest: Manifest = {
+export const manifest = {
   label: "Three Bubbles",
   description: "A row of glass bubbles, each swelling with its own slice of the spectrum.",
   spectrum: true,
-};
+  settings: [
+    { key: "count", type: "number", title: "Bubbles", min: 4, max: 32, step: 1, default: 16 },
+    {
+      key: "glass",
+      type: "enum",
+      title: "Glass",
+      choices: [
+        { value: "iridescent", label: "Iridescent" },
+        { value: "clear", label: "Clear" },
+        { value: "frosted", label: "Frosted" },
+      ],
+    },
+  ],
+} as const satisfies Manifest;
 
-const COUNT = 16;
+/** The most bubbles the `count` setting reaches: the mesh is made this big once. */
+const MAX = 32;
 
-const bubbles: Visual = (three, rox) => {
+/**
+ * Each glass the `glass` setting picks: how rough, and how much of the
+ * film's rainbow. Clear keeps a trace of the rainbow: at 0 three builds
+ * the material without it, and easing back up would rebuild its shader.
+ */
+const GLASS = {
+  iridescent: { roughness: 0.04, iridescence: 1 },
+  clear: { roughness: 0.02, iridescence: 0.02 },
+  frosted: { roughness: 0.45, iridescence: 0.3 },
+} as const;
+
+const bubbles: Visual<SettingsOf<typeof manifest>> = (three, rox) => {
   const { TSL } = three;
 
   const scene = new three.Scene();
@@ -70,14 +95,15 @@ const bubbles: Visual = (three, rox) => {
     iridescence: 1,
     iridescenceIOR: 1.3,
   });
-  const mesh = new three.InstancedMesh(new three.SphereGeometry(1, 48, 24), material, COUNT);
+  const mesh = new three.InstancedMesh(new three.SphereGeometry(1, 48, 24), material, MAX);
   scene.add(mesh);
 
   const matrix = new three.Matrix4();
   const quaternion = new three.Quaternion();
   const position = new three.Vector3();
   const scale = new three.Vector3();
-  const sizes = new Float32Array(COUNT);
+  const sizes = new Float32Array(MAX);
+  let spread: number = rox.settings.count;
 
   return {
     scene,
@@ -86,22 +112,41 @@ const bubbles: Visual = (three, rox) => {
     toneMapping: three.ACESFilmicToneMapping,
     update(dt) {
       tint.value.copy(rox.palette.accent);
+
+      // A changed count lets the row spread out or close up over a moment,
+      // and a new bubble grows from nothing, so neither setting snaps.
+      const count = rox.settings.count;
+      const glass = GLASS[rox.settings.glass];
+      const ease = Math.min(dt * 3, 1);
+      material.roughness += (glass.roughness - material.roughness) * ease;
+      material.iridescence += (glass.iridescence - material.iridescence) * ease;
+      spread += (count - spread) * ease;
+      // Bubbles past a lowered count shrink away before they stop being drawn.
+      const drawn = Math.min(Math.max(count, Math.ceil(spread - 0.05)), MAX);
+      mesh.count = drawn;
+
       const log = rox.spectrum?.log;
       // The row fills most of what the camera sees across at its depth.
       const span = 2 * Math.tan(((camera.fov / 2) * Math.PI) / 180) * camera.position.z * camera.aspect *
         0.85;
 
-      for (let i = 0; i < COUNT; i++) {
+      for (let i = 0; i < drawn; i++) {
         // Bubble i listens to its share of the log row from 40 Hz to 10 kHz,
         // the bass on the left. Without a spectrum it follows the bands.
-        const bin = Math.round(13 + (i / (COUNT - 1)) * 92);
+        const across = Math.min(i / Math.max(spread - 1, 1), 1);
+        const bin = Math.round(13 + across * 92);
         const heard = log !== undefined
           ? log[bin]
-          : [rox.bass, rox.mid, rox.high][Math.floor((i * 3) / COUNT)];
-        sizes[i] += (0.35 + heard * 0.6 - sizes[i]) * Math.min(dt * 8, 1);
+          : [rox.bass, rox.mid, rox.high][Math.min(Math.floor(across * 3), 2)];
+
+        // Fewer bubbles are larger, so the row still fills the picture.
+        const room = 16 / Math.max(spread, 4);
+        const scaleBy = Math.min(Math.sqrt(room), 1.6);
+        const size = i < count ? (0.35 + heard * 0.6) * scaleBy : 0;
+        sizes[i] += (size - sizes[i]) * Math.min(dt * 8, 1);
 
         const bob = Math.sin(rox.elapsed * 0.8 + i * 0.7) * 0.3;
-        position.set((i / (COUNT - 1) - 0.5) * span, bob, 0);
+        position.set((across - 0.5) * span, bob, 0);
         scale.setScalar(sizes[i]);
         mesh.setMatrixAt(i, matrix.compose(position, quaternion, scale));
       }

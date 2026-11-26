@@ -37,3 +37,42 @@ Deno.test("the top level holds only the keys rox's manifest knows", () => {
   assertEquals(Object.keys(json).sort(), ["api", "capabilities", "entry", "id", "meta", "name", "version"]);
   assertEquals(json.entry, { script: { path: "rox-three.js", interpreter: "rox-three" } });
 });
+
+Deno.test("a visual resizes unless its manifest says it can't", () => {
+  assertEquals(renderer(pluginJson(info({}))).resizes, true);
+  assertEquals(renderer(pluginJson(info({ resizes: true }))).resizes, true);
+  assert(!("resizes" in renderer(pluginJson(info({ resizes: false })))), "no key when it opts out");
+});
+
+Deno.test("settings go into plugin.json with rox's fields, apply written out", () => {
+  const json = renderer(pluginJson(info({
+    settings: [
+      { key: "look", type: "enum", title: "Look", choices: [{ value: "a", label: "A", note: "x" }] },
+      {
+        key: "speed",
+        type: "number",
+        title: "Speed",
+        min: 0,
+        max: 2,
+        step: 0.5,
+        default: 1,
+        apply: "restart",
+      },
+    ],
+  })));
+  assertEquals(json.settings, [
+    { key: "look", type: "enum", title: "Look", choices: [{ value: "a", label: "A" }], apply: "line" },
+    { key: "speed", type: "number", title: "Speed", min: 0, max: 2, step: 0.5, default: 1, apply: "restart" },
+  ]);
+  assert(!("settings" in renderer(pluginJson(info({})))), "no key without settings");
+});
+
+Deno.test("a declaration rox would refuse stops the package", () => {
+  let why = "";
+  try {
+    pluginJson(info({ settings: [{ key: "Look", type: "bool", title: "Look" }] }));
+  } catch (error) {
+    why = String(error);
+  }
+  assert(why.includes("lowercase"), why);
+});

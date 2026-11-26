@@ -18,10 +18,24 @@ const GUIDE = {
   cover: '{"cover":2}',
   coverNull: '{"cover":null}',
   pause: '{"pause":true}',
+  helloFrames: '{"hello":1,"width":1008,"height":560,"handle":0,"frames":{"width":1920,"height":1080}}',
+  helloSettings:
+    '{"hello":1,"width":1008,"height":560,"handle":0,"frames":{"width":1920,"height":1080},"settings":{"look":"rainbow","rate":60.0}}',
+  size: '{"size":{"width":1600,"height":896}}',
+  settings: '{"settings":{"look":"ember","rate":60.0}}',
 };
 
 Deno.test("hello, with and without a cover or a spectrum, and with a texture this host ignores", () => {
-  const plain = { type: "hello" as const, width: 1280, height: 720, handle: 0, cover: null, spectrum: null };
+  const plain = {
+    type: "hello" as const,
+    width: 1280,
+    height: 720,
+    handle: 0,
+    frames: null,
+    settings: null,
+    cover: null,
+    spectrum: null,
+  };
   assertEquals(parse(GUIDE.hello), plain);
   assertEquals(parse(GUIDE.helloCover), {
     ...plain,
@@ -29,6 +43,32 @@ Deno.test("hello, with and without a cover or a spectrum, and with a texture thi
   });
   assertEquals(parse(GUIDE.helloSpectrum), { ...plain, spectrum: { fd: 4, handle: null, bytes: 4096 } });
   assertEquals(parse(GUIDE.helloTexture), { ...plain, width: 1920, height: 1080 });
+});
+
+Deno.test("hello from a rox that resizes names the mapping under frames, and the settings", () => {
+  const resizing = parse(GUIDE.helloFrames);
+  if (resizing.type !== "hello") throw new Error(resizing.type);
+  assertEquals([resizing.width, resizing.height, resizing.frames, resizing.settings], [
+    1008,
+    560,
+    { width: 1920, height: 1080 },
+    null,
+  ]);
+
+  const set = parse(GUIDE.helloSettings);
+  if (set.type !== "hello") throw new Error(set.type);
+  assertEquals(set.settings, { look: "rainbow", rate: 60 });
+});
+
+Deno.test("the size line and the settings line", () => {
+  assertEquals(parse(GUIDE.size), { type: "size", width: 1600, height: 896 });
+  assertEquals(parse(GUIDE.settings), { type: "settings", values: { look: "ember", rate: 60 } });
+
+  // A size that isn't whole pixels isn't one rox sends.
+  for (const line of ['{"size":{"width":16.5,"height":9}}', '{"size":{"width":16}}', '{"size":null}']) {
+    assertEquals(parse(line), { type: "unknown" }, line);
+  }
+  assertEquals(parse('{"settings":[1,2]}'), { type: "unknown" });
 });
 
 Deno.test("the pool keeps names, kinds and bands, and an aggregate has no band", () => {

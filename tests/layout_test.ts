@@ -84,6 +84,50 @@ Deno.test("a frame goes odd, pixels, stamp, even, into slot n % 2", () => {
   assertEquals(badFrameHeader(bytes, width, height), null);
 });
 
+Deno.test("a frame smaller than the mapping says its size and packs its rows at its own width", () => {
+  // The mapping at 64 by 8, a frame drawn at 20 by 3 after a size line.
+  const bytes = block(64, 8);
+  const view = new DataView(bytes.buffer);
+  const writer = new FrameWriter(bytes, 64, 8);
+  const base = 4096 + slotBytes(64, 8);
+
+  // Whatever an earlier, larger frame left past the new one stays as it was.
+  bytes.fill(0xee, base + 64, base + 64 + 64 * 4 * 8);
+
+  const slot = writer.write(
+    1,
+    (pixels) => {
+      assertEquals(pixels.length, 20 * 4 * 3);
+      assertEquals(pixels.byteOffset, base + 64);
+      for (let y = 0; y < 3; y++) pixels.fill(y + 1, y * 80, (y + 1) * 80);
+    },
+    () => 1n,
+    20,
+    3,
+  );
+
+  assertEquals(slot, 1);
+  assertEquals([view.getUint32(base + 16, true), view.getUint32(base + 20, true)], [20, 3]);
+
+  // Row 1 starts 80 bytes in, right after row 0: packed at 20 wide, not 64.
+  assertEquals([bytes[base + 64 + 79], bytes[base + 64 + 80], bytes[base + 64 + 239]], [1, 2, 3]);
+  assertEquals(bytes[base + 64 + 240], 0xee);
+});
+
+Deno.test("a frame past the mapping is refused before anything is written", () => {
+  const bytes = block(32, 16);
+  const writer = new FrameWriter(bytes, 32, 16);
+  let threw = false;
+
+  try {
+    writer.write(0, () => {}, () => 1n, 33, 16);
+  } catch {
+    threw = true;
+  }
+  assert(threw, "a frame wider than the mapping throws");
+  assertEquals(new DataView(bytes.buffer).getBigUint64(4096, true), 0n);
+});
+
 Deno.test("an announce is f, the frame, the slot and a newline, inside 64 bytes", () => {
   assertEquals(announce(0, 0), "f 0 0\n");
   assertEquals(announce(12345, 1), "f 12345 1\n");

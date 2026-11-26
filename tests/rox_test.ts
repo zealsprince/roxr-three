@@ -215,3 +215,50 @@ Deno.test("the stage colour comes and goes with the palette line", () => {
   );
   assertEquals(s.step(DT).palette.stage, null);
 });
+
+const SETTINGS = [
+  {
+    key: "look",
+    type: "enum",
+    title: "Look",
+    choices: [{ value: "day", label: "Day" }, { value: "night", label: "Night" }],
+  },
+  { key: "count", type: "number", title: "Count", min: 1, max: 10, step: 1, default: 5 },
+] as const;
+
+Deno.test("rox.settings holds every declared key from the start, at its default", () => {
+  const s = new RoxState(THREE, 640, 360);
+  s.declare(SETTINGS);
+  assertEquals(s.rox.settings, { look: "day", count: 5 });
+  assertEquals(s.changedSettings(), [], "a declaration isn't a change");
+});
+
+Deno.test("a settings line changes the values in place and names the keys that moved", () => {
+  const s = new RoxState(THREE, 640, 360);
+  s.declare(SETTINGS);
+  const held = s.rox.settings;
+
+  s.take(parse('{"settings":{"look":"night","count":5.0}}'));
+  assert(s.rox.settings === held, "the same object the visual holds");
+  assertEquals(held, { look: "night", count: 5 });
+  assertEquals(s.changedSettings(), ["look"]);
+  assertEquals(s.changedSettings(), [], "asked once");
+
+  // Held to the declaration: an unknown key goes, a value it doesn't take is the default.
+  s.take(parse('{"settings":{"look":"dusk","count":7,"extra":1}}'));
+  assertEquals(held, { look: "day", count: 7 });
+  assertEquals(s.changedSettings().sort(), ["count", "look"]);
+});
+
+Deno.test("a rox that sends no settings leaves the defaults", () => {
+  const s = new RoxState(THREE, 640, 360);
+  s.declare(SETTINGS);
+  s.takeSettings(null);
+  assertEquals([s.rox.settings, s.changedSettings()], [{ look: "day", count: 5 }, []]);
+});
+
+Deno.test("the picture's size is live", () => {
+  const s = new RoxState(THREE, 1920, 1080);
+  s.resize(1008, 560);
+  assertEquals([s.rox.width, s.rox.height], [1008, 560]);
+});

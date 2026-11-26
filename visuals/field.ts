@@ -8,21 +8,39 @@
 // on the GPU. With no spectrum, as from an older rox, it builds the row from
 // the three bands instead.
 
-import type { Manifest, Visual } from "../src/visual.ts";
+import type { Manifest, SettingsOf, Visual } from "../src/visual.ts";
 
-export const manifest: Manifest = {
+// `as const` keeps each key and choice as written, so `rox.settings` below is
+// typed from this declaration: `colours` is "cover" or "theme", `height` a
+// number.
+export const manifest = {
   label: "Three Field",
   description: "The music's spectrum as a landscape of 40,000 columns, coloured from the cover.",
   cover: true,
   spectrum: true,
-};
+  settings: [
+    {
+      key: "colours",
+      type: "enum",
+      title: "Colours",
+      choices: [
+        { value: "cover", label: "From the Cover" },
+        { value: "theme", label: "From the Theme" },
+      ],
+      default: "cover",
+    },
+    { key: "height", type: "number", title: "Height", min: 0.5, max: 2, step: 0.1, default: 1 },
+  ],
+} as const satisfies Manifest;
+
+type Settings = SettingsOf<typeof manifest>;
 
 const SIDE = 200;
 const SPACING = 0.1;
 const LOW_HZ = 30;
 const HIGH_HZ = 16000;
 
-const field: Visual = (three, rox) => {
+const field: Visual<Settings> = (three, rox) => {
   const { TSL } = three;
 
   const scene = new three.Scene();
@@ -83,6 +101,7 @@ const field: Visual = (three, rox) => {
   blank.needsUpdate = true;
   const coverNode = TSL.texture(blank);
   const useCover = TSL.uniform(0);
+  const tall = TSL.uniform(1);
 
   // Each column's place on the grid comes from its index alone: x across
   // the frequencies, y back through time.
@@ -99,7 +118,7 @@ const field: Visual = (three, rox) => {
   const age = uv.y;
   const shock = ringStrength.mul(TSL.exp(ground.length().sub(ring).pow(2).mul(-3)));
   const idle = TSL.sin(ground.x.mul(0.9).add(time.mul(0.7))).mul(0.5).add(0.5).mul(0.06);
-  const height = TSL.float(0.04).add(idle).add(level.mul(TSL.mix(3.2, 1.6, age))).add(shock);
+  const height = TSL.float(0.04).add(idle).add(level.mul(TSL.mix(3.2, 1.6, age)).mul(tall)).add(shock);
 
   const material = new three.MeshStandardNodeMaterial({ roughness: 0.45, metalness: 0.1 });
   const local = TSL.positionLocal;
@@ -131,6 +150,7 @@ const field: Visual = (three, rox) => {
 
   const bloom = { strength: 0.35, radius: 0.4, threshold: 0.85 };
   let sway = 0;
+  let coverShown = 0;
 
   return {
     scene,
@@ -144,8 +164,14 @@ const field: Visual = (three, rox) => {
       top.value.set(palette.highlight.r, palette.highlight.g, palette.highlight.b);
       fog.color.copy(scene.background);
 
+      // The settings are read every frame and eased toward, so moving one
+      // slides the field over rather than snapping it.
+      const { colours, height } = rox.settings;
+      const ease = Math.min(dt * 3, 1);
       if (rox.cover !== null && coverNode.value !== rox.cover) coverNode.value = rox.cover;
-      useCover.value = rox.cover !== null ? 1 : 0;
+      coverShown += ((rox.cover !== null && colours === "cover" ? 1 : 0) - coverShown) * ease;
+      useCover.value = coverShown;
+      tall.value += (height - tall.value) * ease;
 
       writeRow();
       headUniform.value = head;

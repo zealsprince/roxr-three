@@ -54,8 +54,10 @@ The host owns the renderer, the picture's size and getting each frame to rox. A 
 
 | Field                     |                                                                                                                                       |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `scene`, `camera`         | What's drawn. A perspective camera's aspect is set to the picture's for you.                                                          |
+| `scene`, `camera`         | What's drawn. A perspective camera's aspect is set to the picture's for you, and an orthographic one widens or narrows to it.         |
 | `update(dt)`              | Called before each frame with the seconds since the last. Optional.                                                                   |
+| `resize(rox)`             | Called after the picture changes size, before the next `update`. Optional: see Resizing.                                              |
+| `settings(rox, changed)`  | Called before the next `update` when the user changed settings, with the keys that changed. Optional: see Settings.                   |
 | `bloom`                   | `{ strength, radius, threshold }`, three's bloom on bright pixels. Read every frame, so `update` can pulse it. Leave it out for none. |
 | `toneMapping`, `exposure` | three's tone mapping, `three.ACESFilmicToneMapping` and the like. None when left out.                                                 |
 
@@ -72,6 +74,8 @@ The function can be `async` if building the scene needs to wait on something.
 | `cover`       | `true` for `rox.cover`.                                                                                                                                                 |
 | `spectrum`    | `true` for `rox.spectrum`.                                                                                                                                              |
 | `rests`       | `true` to suggest that a new render target pause the visual while the music is paused or stopped. It only sets where the target's setting starts, and the user owns it. |
+| `resizes`     | `false` for a visual that can't draw at a new size. Left out, it follows its render target's size.                                                                      |
+| `settings`    | What a render target lets the user set for the visual. See Settings.                                                                                                    |
 
 Every package also gets the theme's palette and asks rox for five signals: three bands, a level, and a beat on the low band.
 
@@ -94,12 +98,55 @@ It's updated in place before every `update`, so a visual can hold on to it.
 | `palette`                | object                   | The theme's colours as three `Color`s: `background`, `surface`, `text`, `muted`, `accent`, `highlight`; `stage`, the solid colour around a canvas's items, and `artPrimary` and `artSecondary`, the cover's colours under song theming, when rox sends them, null otherwise; and `dark`. A change of theme eases in over 0.6 s. |
 | `cover`                  | `DataTexture` or null    | The playing track's cover, 256 by 256, upright for three's UVs. Its `version` goes up when it changes, and `cover.image.data` holds the pixels.                                                                                                                                                                                 |
 | `pointer`                | `{ x, y, down }` or null | The pointer over the picture, 0 to 1 from the top left.                                                                                                                                                                                                                                                                         |
-| `width`, `height`        | pixels                   | The picture's size.                                                                                                                                                                                                                                                                                                             |
+| `width`, `height`        | pixels                   | The picture's size. It changes when rox resizes the target.                                                                                                                                                                                                                                                                     |
+| `settings`               | object                   | Every setting the manifest declares, with the value the user picked or its default. The same object all along.                                                                                                                                                                                                                  |
 | `dt`, `frame`, `elapsed` |                          | Seconds since the last frame, frames drawn, and seconds since the visual started. `elapsed` keeps going with nothing playing.                                                                                                                                                                                                   |
 
 With nothing playing, rox stops sending signals. A second later every band, the level and the beat settle to 0, so a visual should still move on `elapsed` and look right at rest.
 
 The pool's bands are chosen by kind and frequency, never by name: the pool is the user's, and they can rename or remove anything. rox offers to add the five signals the package asks for when the pool lacks them.
+
+### Resizing
+
+A render target follows its box: a Renderer panel's body, or a canvas item, at the screen's pixels times its Render Scale. When the box settles at another size rox tells the visual, and the host resizes the renderer, its render targets and the readback, sets the camera's aspect, updates `rox.width` and `rox.height`, then calls `resize(rox)` if the visual has one. A visual that sized nothing itself needs no hook. One that made a render target of its own at `rox.width` by `rox.height` resizes it there. The frame drawn just before the change still shows, so nothing flashes. Set `resizes: false` in the manifest only if the visual can't draw at a new size: rox then starts it at the box's size and fits the picture to the box from then on.
+
+### Settings
+
+`settings` in the manifest lists what the user can set on each render target, in rox's shape: `{ key, type, title }` with `type` one of `enum` (with `choices`, each `{ value, label }`), `bool` or `number` (with `min`, `max` and an optional `step`), and an optional `default` and `apply`. rox shows them as rows in the canvas inspector and the Renderer panel's settings, each target keeping its own values. `rox.settings` holds every key from the first frame, so a visual can just read `rox.settings.look` every frame. `settings(rox, changed)` is for work a change needs once. Ease toward a new value in `update` rather than jumping to it: the user is watching when they move one. `apply: "restart"` starts the visual again with the new value instead, for something it only reads at its start.
+
+Pulse from above, with a size and a look the user sets:
+
+```ts
+export const manifest = {
+  label: "Pulse",
+  description: "A sphere that swells with the bass.",
+  settings: [
+    { key: "size", type: "number", title: "Size", min: 0.5, max: 2, step: 0.1, default: 1 },
+    {
+      key: "look",
+      type: "enum",
+      title: "Look",
+      choices: [{ value: "matte", label: "Matte" }, { value: "shiny", label: "Shiny" }],
+    },
+  ],
+} as const satisfies Manifest;
+
+// In the visual, typed Visual<SettingsOf<typeof manifest>>, with the scene built as before:
+let size = rox.settings.size;
+return {
+  scene,
+  camera,
+  update(dt) {
+    size += (rox.settings.size - size) * Math.min(dt * 3, 1);
+    ball.scale.setScalar(size * (1 + rox.bass * 0.4));
+  },
+  settings(rox, changed) {
+    if (changed.includes("look")) material.roughness = rox.settings.look === "shiny" ? 0.1 : 0.9;
+  },
+};
+```
+
+`as const satisfies Manifest` keeps each key and choice as written, so `SettingsOf` types `rox.settings` from the declaration: comparing `look` with a value it doesn't offer is a type error. Import `SettingsOf` beside `Manifest` and `Visual`. Packaging holds the declaration to rox's rules (a key of lowercase letters, digits and underscores, plain titles of at most 48 characters, 1 to 32 choices, a range with min below max, a default the setting takes, at most 32 settings) and refuses a bad one with the reason rox would give, so it fails there and not on rox's Renderers page.
 
 ### The spectrum
 
@@ -130,6 +177,8 @@ deno task preview visuals/bubbles.ts --seconds 10 --every 2 --palette aqua
 deno task preview visuals/field.ts --at 1,4.5,9 --switch aero-night@5 --cover sunset
 ```
 
+`--resize 720x720@4` draws at another size from 4 seconds on, as a size line from rox does, with each frame written at its own size. `--set look=ice` sets a declared setting from the start, and `--set look=ice@4` changes it 4 seconds in, calling the visual's `settings` hook.
+
 This renders without rox and without a window. Given an audio file, ffmpeg decodes it into memory and a fake rox works out what rox would send from it: a 2048-point FFT; each band's loudest bin in a -66 to -12 dB window, smoothed at Response 30, with rox's beat and onset rules; and the spectrum's two rows, worked out the way rox's guide describes them, for a visual whose manifest asks. Without a file it plays a synthetic piece made in code, whose first two seconds play nothing so the visual's rest shows. Frames go to `frames/preview/<visual>/` as numbered PPM files, or with `--video` straight into an MP4 with the audio. It prints how long the visual's update and three's draw took a frame. `--help` lists the options: the size, palettes and switches between them, a stop, a cover, pointer moves and clicks, and the spectrum turned on or off whatever the manifest says.
 
 ### In your browser, while you write
@@ -138,7 +187,7 @@ This renders without rox and without a window. Given an audio file, ffmpeg decod
 deno task dev
 ```
 
-Then open http://127.0.0.1:8173. The page runs the same visual with three's normal renderer (WebGPU, or WebGL 2 where the browser has no WebGPU) and feeds it a fake rox from an audio file you pick, through the browser's own analyser, spectrum included. You can pick a palette and a cover image too. Saving a visual swaps it in without a reload. The server bundles the page and each visual with `deno bundle` and listens on 127.0.0.1 only.
+Then open http://127.0.0.1:8173. The page runs the same visual with three's normal renderer (WebGPU, or WebGL 2 where the browser has no WebGPU) and feeds it a fake rox from an audio file you pick, through the browser's own analyser, spectrum included. You can pick a palette and a cover image too, and it shows a control for each setting the visual declares. Resizing the window resizes the visual as rox would. Saving a visual swaps it in without a reload. The server bundles the page and each visual with `deno bundle` and listens on 127.0.0.1 only.
 
 ### Against rox's stand-in host
 
@@ -150,7 +199,7 @@ python3 tools/measure.py --standin ../rox/examples/renderers/standin.py \
   --seconds 30 --size 1920x1080 --spectrum --palette --cover dist/rox-three-field
 ```
 
-Every option but `--standin` is the stand-in's own: `--dump 300,900 --dump-dir frames` saves frames by number. Linux only.
+Every option but `--standin` is the stand-in's own: `--dump 300,900 --dump-dir frames` saves frames by number, `--frames 1920x1080 --resize 640x360,1280x1280` sends size lines across the run, and `--set '{"count":8}'` changes settings halfway through. With sizes it also reports each resize's cost and whether the host's textures and readback stayed flat. Linux only.
 
 ## Packaging and installing into rox
 
@@ -158,9 +207,9 @@ Every option but `--standin` is the stand-in's own: `--dump 300,900 --dump-dir f
 deno task package field
 ```
 
-This lays out `dist/rox-three-field/`, one package per visual, since rox has no way to hand a renderer a setting:
+This lays out `dist/rox-three-field/`, one package per visual:
 
-- `plugin.json`, a renderer asking for the palette, the five signals, and the cover, the spectrum and resting when the visual's manifest says so.
+- `plugin.json`, a renderer asking for the palette, the five signals, and the cover, the spectrum and resting when the visual's manifest says so, saying it resizes unless the manifest says otherwise, and carrying its settings.
 - `rox-three.js`, the host, the visual and three bundled into one file by `deno bundle`, so nothing is fetched when rox starts it.
 - `bin/rox-three`, the launcher. rox runs it with the bundle's full path and finds it in the package's `bin/` first. It runs Deno with `--cached-only --no-remote --no-npm --no-config`, the network denied, reading its own folder, the `ROX_` variables and FFI.
 
@@ -197,7 +246,7 @@ The main thread is three's draw on the CPU plus the copy into rox's slot, withou
 
 - Frames go through shared memory only. rox can lend a renderer a GPU texture on Linux, but WebGPU has no way to import outside memory, so every frame is read back from the GPU and copied into rox's slot.
 - A frame reaches rox two to three frames after it was drawn: the host reads back the frame from two frames earlier, so it never waits on the GPU.
-- A new render target is 1280 by 720. Any size from 16 by 16 to 3840 by 2160 works, at any aspect.
+- Any size from 16 by 16 to 3840 by 2160 works, at any aspect. rox maps the frames at the largest size the target can reach, its display times the Render Scale, and the host draws smaller frames into it.
 - The host paces itself at 60 frames a second, since rox doesn't say the display's rate.
 
 ## Platforms
