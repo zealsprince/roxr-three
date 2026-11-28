@@ -55,6 +55,8 @@ export const manifest = {
 type Settings = SettingsOf<typeof manifest>;
 
 const SIDE = 200;
+/** How many shock rings can run at once. */
+const RINGS = 6;
 const SPACING = 0.1;
 const LOW_HZ = 30;
 const HIGH_HZ = 16000;
@@ -110,9 +112,20 @@ const field: Visual<Settings> = (three, rox) => {
 
   const headUniform = TSL.uniform(0);
   const time = TSL.uniform(0);
-  const ring = TSL.uniform(10);
-  const ringStrength = TSL.uniform(0);
-  const ringCentre = TSL.uniform(new three.Vector2());
+  // Several rings run at once, so a click or a hit doesn't cut short the
+  // one before it. A new ring takes the faintest one's place.
+  const rings = Array.from({ length: RINGS }, () => ({
+    reach: TSL.uniform(10),
+    strength: TSL.uniform(0),
+    centre: TSL.uniform(new three.Vector2()),
+  }));
+  const startRing = (x: number, z: number, strength: number) => {
+    const faintest = rings.reduce((a, b) => (b.strength.value < a.strength.value ? b : a));
+
+    faintest.reach.value = 0;
+    faintest.strength.value = strength;
+    faintest.centre.value.set(x, z);
+  };
   const low = TSL.uniform(new three.Vector3());
   const top = TSL.uniform(new three.Vector3());
 
@@ -136,7 +149,9 @@ const field: Visual<Settings> = (three, rox) => {
 
   // Older rows sink a little, so the newest stands out at the front.
   const age = uv.y;
-  const shock = ringStrength.mul(TSL.exp(ground.sub(ringCentre).length().sub(ring).pow(2).mul(-3)));
+  const shock = rings
+    .map((r) => r.strength.mul(TSL.exp(ground.sub(r.centre).length().sub(r.reach).pow(2).mul(-3))))
+    .reduce((sum, next) => sum.add(next));
   const idle = TSL.sin(ground.x.mul(0.9).add(time.mul(0.7))).mul(0.5).add(0.5).mul(0.06);
   const height = TSL.float(0.04).add(idle).add(level.mul(TSL.mix(3.2, 1.6, age)).mul(tall)).add(shock);
 
@@ -205,18 +220,14 @@ const field: Visual<Settings> = (three, rox) => {
 
       // A hit starts a ring at the front; it runs back and fades. A click
       // starts one where it lands on the field.
-      if (rox.hit) {
-        ring.value = 0;
-        ringStrength.value = 0.3 + rox.beat * 0.6;
-        ringCentre.value.set(0, 0);
-      }
+      if (rox.hit) startRing(0, 0, 0.3 + rox.beat * 0.6);
       if (pointer.clicked() && pointer.raycaster(camera).ray.intersectPlane(floor, hit) !== null) {
-        ring.value = 0;
-        ringStrength.value = 0.8;
-        ringCentre.value.set(hit.x, hit.z);
+        startRing(hit.x, hit.z, 0.8);
       }
-      ring.value += dt * 9;
-      ringStrength.value *= Math.exp(-dt * 1.8);
+      for (const r of rings) {
+        r.reach.value += dt * 9;
+        r.strength.value *= Math.exp(-dt * 1.8);
+      }
 
       // Seen from the front and above, leaning with the pointer.
       const lean = pointer.over ? (pointer.x - 0.5) * 0.8 : Math.sin(rox.elapsed * 0.1) * 0.15;
