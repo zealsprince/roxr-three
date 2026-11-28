@@ -9,7 +9,7 @@
     "run": "deno run --allow-ffi --allow-env=ROX_RENDER_API,ROX_FRAMES_WIDTH,ROX_FRAMES_HEIGHT,ROX_FRAMES_FD,ROX_COVER_FD,ROX_SPECTRUM_FD --allow-read --deny-net --v8-flags=--expose-gc tools/run.ts",
     "preview": "deno run --allow-read --allow-write=frames --allow-run=ffmpeg --allow-env --deny-net --v8-flags=--expose-gc preview/headless.ts",
     "dev": "deno run --allow-read --allow-net=127.0.0.1:8173 --allow-run=deno --allow-env tools/dev.ts",
-    "package": "deno run --allow-read --allow-write=dist,.cache --allow-run=deno --allow-env tools/package.ts",
+    "package": "deno run --allow-read --allow-write=dist,.cache --allow-run=deno --allow-env tools/package.ts --license \"MIT OR Apache-2.0\"",
     "shoot": "deno run --allow-read --allow-write=frames,visuals/previews --allow-run --allow-env tools/shoot.ts",
     "check": "deno check src/ visuals/ preview/ tools/ tests/",
     "test": "deno test --allow-read tests/"

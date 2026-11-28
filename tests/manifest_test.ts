@@ -34,7 +34,16 @@ Deno.test("the signals: three bands, a level, and a beat on the low band", () =>
 
 Deno.test("the top level holds only the keys rox's manifest knows", () => {
   const json = pluginJson(info({}));
-  assertEquals(Object.keys(json).sort(), ["api", "capabilities", "entry", "id", "meta", "name", "version"]);
+  assertEquals(Object.keys(json).sort(), [
+    "api",
+    "capabilities",
+    "entry",
+    "id",
+    "meta",
+    "name",
+    "programs",
+    "version",
+  ]);
   assertEquals(json.entry, { script: { path: "rox-three.js", interpreter: "rox-three" } });
 });
 
@@ -75,4 +84,13 @@ Deno.test("a declaration rox would refuse stops the package", () => {
     why = String(error);
   }
   assert(why.includes("lowercase"), why);
+});
+
+Deno.test("the package declares the runtime it needs, and a licence only when given one", () => {
+  const plain = pluginJson(info({}));
+  assertEquals(plain.programs, ["deno"]);
+  assert(!("license" in (plain.meta as Record<string, unknown>)), "no licence unless one is given");
+
+  const licensed = pluginJson({ ...info({}), license: "MIT OR Apache-2.0" });
+  assertEquals((licensed.meta as Record<string, unknown>).license, "MIT OR Apache-2.0");
 });
