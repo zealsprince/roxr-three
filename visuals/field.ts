@@ -7,7 +7,12 @@
 // the CPU from `rox.spectrum.log`, and each column reads its height out of it
 // on the GPU. With no spectrum, as from an older rox, it builds the row from
 // the three bands instead.
+//
+// A left click sends a ring out from the point on the field under the
+// pointer, found by casting the pointer's ray at the ground's plane. A middle
+// or right drag turns the view round the field and scroll moves in and out.
 
+import { Orbit } from "../src/orbit.ts";
 import type { Manifest, SettingsOf, Visual } from "../src/visual.ts";
 
 // `as const` keeps each key and choice as written, so `rox.settings` below is
@@ -30,6 +35,20 @@ export const manifest = {
       default: "cover",
     },
     { key: "height", type: "number", title: "Height", min: 0.5, max: 2, step: 0.1, default: 1 },
+  ],
+  previews: [
+    {
+      file: "previews/field-cover.webp",
+      caption: "The spectrum as a field, coloured from a sunset cover",
+      theme: "dark",
+      shot: { at: 10.3, palette: "dark", cover: "sunset" },
+    },
+    {
+      file: "previews/field-light.webp",
+      caption: "In the theme's colours on a light theme",
+      theme: "light",
+      shot: { at: 10.3, palette: "light", settings: { colours: "theme" } },
+    },
   ],
 } as const satisfies Manifest;
 
@@ -93,6 +112,7 @@ const field: Visual<Settings> = (three, rox) => {
   const time = TSL.uniform(0);
   const ring = TSL.uniform(10);
   const ringStrength = TSL.uniform(0);
+  const ringCentre = TSL.uniform(new three.Vector2());
   const low = TSL.uniform(new three.Vector3());
   const top = TSL.uniform(new three.Vector3());
 
@@ -116,7 +136,7 @@ const field: Visual<Settings> = (three, rox) => {
 
   // Older rows sink a little, so the newest stands out at the front.
   const age = uv.y;
-  const shock = ringStrength.mul(TSL.exp(ground.length().sub(ring).pow(2).mul(-3)));
+  const shock = ringStrength.mul(TSL.exp(ground.sub(ringCentre).length().sub(ring).pow(2).mul(-3)));
   const idle = TSL.sin(ground.x.mul(0.9).add(time.mul(0.7))).mul(0.5).add(0.5).mul(0.06);
   const height = TSL.float(0.04).add(idle).add(level.mul(TSL.mix(3.2, 1.6, age)).mul(tall)).add(shock);
 
@@ -152,17 +172,23 @@ const field: Visual<Settings> = (three, rox) => {
   let sway = 0;
   let coverShown = 0;
 
+  // The field lies on y = 0, so a click's point is where the pointer's ray meets that plane.
+  const floor = new three.Plane(new three.Vector3(0, 1, 0), 0);
+  const hit = new three.Vector3();
+
   return {
     scene,
     camera,
     bloom,
     toneMapping: three.ACESFilmicToneMapping,
+    // Turned round the field's middle, kept above it so its far edge never shows.
+    orbit: new Orbit(camera, { target: [0, 0, -2], yaw: 0.7, pitch: 0.2, zoom: [0.7, 1.2] }),
     update(dt) {
-      const { palette } = rox;
-      scene.background = palette.stage ?? palette.background;
+      const { palette, pointer } = rox;
+      scene.background = palette.ground;
       low.value.set(palette.accent.r, palette.accent.g, palette.accent.b);
       top.value.set(palette.highlight.r, palette.highlight.g, palette.highlight.b);
-      fog.color.copy(scene.background);
+      fog.color.copy(palette.ground);
 
       // The settings are read every frame and eased toward, so moving one
       // slides the field over rather than snapping it.
@@ -177,16 +203,23 @@ const field: Visual<Settings> = (three, rox) => {
       headUniform.value = head;
       time.value = rox.elapsed;
 
-      // A hit starts a ring at the front; it runs back and fades.
+      // A hit starts a ring at the front; it runs back and fades. A click
+      // starts one where it lands on the field.
       if (rox.hit) {
         ring.value = 0;
         ringStrength.value = 0.3 + rox.beat * 0.6;
+        ringCentre.value.set(0, 0);
+      }
+      if (pointer.clicked() && pointer.raycaster(camera).ray.intersectPlane(floor, hit) !== null) {
+        ring.value = 0;
+        ringStrength.value = 0.8;
+        ringCentre.value.set(hit.x, hit.z);
       }
       ring.value += dt * 9;
       ringStrength.value *= Math.exp(-dt * 1.8);
 
       // Seen from the front and above, leaning with the pointer.
-      const lean = rox.pointer ? (rox.pointer.x - 0.5) * 0.8 : Math.sin(rox.elapsed * 0.1) * 0.15;
+      const lean = pointer.over ? (pointer.x - 0.5) * 0.8 : Math.sin(rox.elapsed * 0.1) * 0.15;
       sway += (lean - sway) * Math.min(dt * 2, 1);
       camera.position.set(Math.sin(sway) * 17, 10, Math.cos(sway) * 17);
       camera.lookAt(0, 0, -2);

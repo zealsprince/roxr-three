@@ -10,6 +10,7 @@
     "preview": "deno run --allow-read --allow-write=frames --allow-run=ffmpeg --allow-env --deny-net --v8-flags=--expose-gc preview/headless.ts",
     "dev": "deno run --allow-read --allow-net=127.0.0.1:8173 --allow-run=deno --allow-env tools/dev.ts",
     "package": "deno run --allow-read --allow-write=dist,.cache --allow-run=deno --allow-env tools/package.ts",
+    "shoot": "deno run --allow-read --allow-write=frames,visuals/previews --allow-run --allow-env tools/shoot.ts",
     "check": "deno check src/ visuals/ preview/ tools/ tests/",
     "test": "deno test --allow-read tests/"
   },

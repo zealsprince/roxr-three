@@ -93,6 +93,32 @@ function resize(): void {
 globalThis.addEventListener("resize", resize);
 resize();
 
+// ── The pointer, sent as rox sends it over a render target ──
+
+const BUTTON_NAMES = ["left", "middle", "right", "back", "forward"];
+const on = (event: MouseEvent) => {
+  const box = canvas.getBoundingClientRect();
+  return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+};
+const point = (kind: string, event: MouseEvent, button: string | null = null, dy = 0) =>
+  state.take({ type: "pointer", kind, ...on(event), button, dx: 0, dy });
+
+canvas.addEventListener("pointermove", (event) => point("move", event));
+canvas.addEventListener("pointerdown", (event) => point("down", event, BUTTON_NAMES[event.button] ?? null));
+canvas.addEventListener("pointerup", (event) => point("up", event, BUTTON_NAMES[event.button] ?? null));
+canvas.addEventListener(
+  "pointerleave",
+  () => state.take({ type: "pointer", kind: "leave", x: null, y: null, button: null, dx: 0, dy: 0 }),
+);
+canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+canvas.addEventListener("wheel", (event) => {
+  // rox counts lines, 20 pixels a line, with the wheel turned up above 0;
+  // the browser's deltaY runs the other way.
+  event.preventDefault();
+  const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY : event.deltaY / 20;
+  point("scroll", event, null, -lines);
+}, { passive: false });
+
 // ── The visual's settings, a control for each the manifest declares ──
 
 /** Sets one setting the way a settings line does: the whole set, one of them changed. */
@@ -225,6 +251,6 @@ renderer.setAnimationLoop((now: number) => {
   if (changed.length > 0) stage?.visual.settings?.(state.rox, changed);
 
   state.step(dt);
-  stage?.visual.update?.(dt);
+  stage?.update(state.rox, dt);
   stage?.render();
 });

@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 
 import { assert, assertEquals, assertNear } from "./assert.ts";
-import { RoxState } from "../src/rox.ts";
+import { PALETTE_EASE, RoxState } from "../src/rox.ts";
 import { parse } from "../src/wire.ts";
 
 const DT = 1 / 60;
@@ -19,7 +19,7 @@ const signals = (values: number[], time: number) => `{"signals":[${values.join("
 Deno.test("with nothing playing everything is at rest", () => {
   const rox = state(POOL).step(DT);
   assertEquals([rox.bass, rox.mid, rox.high, rox.level, rox.beat, rox.time], [0, 0, 0, 0, 0, 0]);
-  assertEquals([rox.playing, rox.hit, rox.cover, rox.pointer], [false, false, null, null]);
+  assertEquals([rox.playing, rox.hit, rox.cover, rox.pointer.over], [false, false, null, false]);
   assertEquals(rox.palette.dark, true);
 });
 
@@ -98,30 +98,74 @@ Deno.test("the pointer comes and goes, pressed or not", () => {
     '{"pointer":{"kind":"move","x":0.25,"y":0.5}}',
     '{"pointer":{"kind":"down","x":0.3,"y":0.5,"button":"left"}}',
   );
-  assertEquals(s.step(DT).pointer, { x: 0.3, y: 0.5, down: true });
+  const p = s.step(DT).pointer;
+  assertEquals([p.over, p.x, p.y, p.down, p.pressed(), p.buttons.middle], [
+    true,
+    0.3,
+    0.5,
+    true,
+    true,
+    false,
+  ]);
 
   s.take(parse('{"pointer":{"kind":"up","x":0.3,"y":0.6,"button":"left"}}'));
-  assertEquals(s.step(DT).pointer, { x: 0.3, y: 0.6, down: false });
+  assertEquals([s.step(DT).pointer.down, p.released(), p.y], [false, true, 0.6]);
 
   s.take(parse('{"pointer":{"kind":"leave"}}'));
-  assertEquals(s.step(DT).pointer, null);
+  assertEquals([s.step(DT).pointer.over, p.x, p.y], [false, 0.3, 0.6]);
 });
 
-Deno.test("a palette eases in, and its optional colours come and go at once", () => {
+const LINE = (extra: string) =>
+  `{"palette":{"background":"#000000","surface":"#000000","text":"#ffffff","muted":"#808080","accent":"#0000ff","highlight":"#00ff00"${extra}}}`;
+
+Deno.test("a palette eases in over rox's third of a second, the cover's colours with it", () => {
   const s = state();
   const accent = s.rox.palette.accent.clone();
-  s.take(
-    parse(
-      '{"palette":{"background":"#000000","surface":"#000000","text":"#ffffff","muted":"#808080","accent":"#0000ff","highlight":"#00ff00","dark":false,"art_primary":"#ff0000"}}',
-    ),
-  );
+  s.take(parse(LINE(',"dark":false,"art_primary":"#ff0000"')));
 
-  const halfway = s.step(0.3).palette;
+  const halfway = s.step(PALETTE_EASE / 2).palette;
   assert(!halfway.accent.equals(accent) && halfway.accent.b < 1, "half eased");
-  assertEquals([halfway.dark, halfway.artPrimary?.getHexString(), halfway.stage], [false, "ff0000", null]);
+  assert(
+    halfway.artPrimary !== null && halfway.artPrimary.getHexString() !== "ff0000",
+    "the art eases in too",
+  );
+  assertNear(halfway.darkness, 0.5, 0.01);
+  assertEquals([halfway.dark, halfway.stage], [false, null]);
 
-  const done = s.step(0.4).palette;
-  assertEquals(done.accent.getHexString(), "0000ff");
+  const done = s.step(PALETTE_EASE).palette;
+  assertEquals([done.accent.getHexString(), done.artPrimary?.getHexString(), done.darkness], [
+    "0000ff",
+    "ff0000",
+    0,
+  ]);
+});
+
+Deno.test("the ground is the stage when rox names one, else the background, and eases between", () => {
+  const s = state(LINE(',"dark":true,"stage":"#102030"'));
+  for (let i = 0; i < 30; i++) s.step(DT);
+  const palette = s.rox.palette;
+  assertEquals([palette.stage?.getHexString(), palette.ground.getHexString()], ["102030", "102030"]);
+
+  // Surface Opacity under 100%: rox leaves the stage out, and the ground
+  // goes back to the background over the ease rather than at once.
+  s.take(parse(LINE(',"dark":true')));
+  s.step(DT);
+  assertEquals(palette.stage, null);
+  assert(palette.ground.getHexString() !== "000000", "still on its way");
+  for (let i = 0; i < 30; i++) s.step(DT);
+  assertEquals(palette.ground.getHexString(), "000000");
+});
+
+Deno.test("a change mid-ease starts from where the colours are", () => {
+  const s = state(LINE(',"dark":false'));
+  s.step(PALETTE_EASE / 2);
+  const between = s.rox.palette.background.clone();
+  s.take(parse(LINE(',"dark":true').replace('"background":"#000000"', '"background":"#ffffff"')));
+  s.step(1e-4);
+  assert(
+    s.rox.palette.background.equals(between) || s.rox.palette.background.r - between.r < 0.01,
+    "no jump",
+  );
 });
 
 Deno.test("a cover is kept upright for three's UVs, and null takes it away", () => {
@@ -207,7 +251,8 @@ Deno.test("the stage colour comes and goes with the palette line", () => {
   const s = state(
     '{"palette":{"background":"#000000","surface":"#000000","text":"#ffffff","muted":"#808080","accent":"#0000ff","highlight":"#00ff00","dark":true,"stage":"#102030"}}',
   );
-  assertEquals(s.step(DT).palette.stage?.getHexString(), "102030");
+  for (let i = 0; i < 30; i++) s.step(DT);
+  assertEquals(s.rox.palette.stage?.getHexString(), "102030");
   s.take(
     parse(
       '{"palette":{"background":"#000000","surface":"#000000","text":"#ffffff","muted":"#808080","accent":"#0000ff","highlight":"#00ff00","dark":true}}',

@@ -48,7 +48,7 @@ export default pulse;
 
 `three` is the `three/webgpu` module, so every class is there, and `three.TSL` has the shading language for node materials. Take everything from it and import only types: the host, the headless preview and the browser page each hand a visual the three they run on, and a second copy imported by the visual would be a different three.
 
-Three visuals come with the repo. `visuals/hello.ts` is the smallest working one. `visuals/field.ts` draws the spectrum as a landscape of 40,000 columns moved on the GPU with TSL, keeping a history texture it writes a row of every frame. `visuals/bubbles.ts` reads the spectrum both ways a visual can: its glass bubbles each take a slice of `rox.spectrum.log` on the CPU, and its sky samples `rox.spectrum.texture` in a shader.
+Three visuals come with the repo. `visuals/hello.ts` is the smallest working one: it sits on the window's ground, looks toward the pointer and spins on a click. `visuals/field.ts` draws the spectrum as a landscape of 40,000 columns moved on the GPU with TSL, keeping a history texture it writes a row of every frame, and a click sends a ring out from the point under the pointer, found by casting the pointer's ray at the field's plane. `visuals/bubbles.ts` reads the spectrum both ways a visual can: its glass bubbles each take a slice of `rox.spectrum.log` on the CPU, and its sky samples `rox.spectrum.texture` in a shader; the bubble under the pointer swells. Each lets a middle or right drag turn its view.
 
 The host owns the renderer, the picture's size and getting each frame to rox. A visual returns:
 
@@ -58,6 +58,7 @@ The host owns the renderer, the picture's size and getting each frame to rox. A 
 | `update(dt)`              | Called before each frame with the seconds since the last. Optional.                                                                   |
 | `resize(rox)`             | Called after the picture changes size, before the next `update`. Optional: see Resizing.                                              |
 | `settings(rox, changed)`  | Called before the next `update` when the user changed settings, with the keys that changed. Optional: see Settings.                   |
+| `orbit`                   | An `Orbit` for middle or right drag to turn the camera and scroll to move it. Optional: see The orbit.                                |
 | `bloom`                   | `{ strength, radius, threshold }`, three's bloom on bright pixels. Read every frame, so `update` can pulse it. Leave it out for none. |
 | `toneMapping`, `exposure` | three's tone mapping, `three.ACESFilmicToneMapping` and the like. None when left out.                                                 |
 
@@ -76,6 +77,7 @@ The function can be `async` if building the scene needs to wait on something.
 | `rests`       | `true` to suggest that a new render target pause the visual while the music is paused or stopped. It only sets where the target's setting starts, and the user owns it. |
 | `resizes`     | `false` for a visual that can't draw at a new size. Left out, it follows its render target's size.                                                                      |
 | `settings`    | What a render target lets the user set for the visual. See Settings.                                                                                                    |
+| `previews`    | Up to six pictures of the visual for rox's Renderers row, its enable card and its viewer. See Previews.                                                                 |
 
 Every package also gets the theme's palette and asks rox for five signals: three bands, a level, and a beat on the low band.
 
@@ -83,28 +85,98 @@ Every package also gets the theme's palette and asks rox for five signals: three
 
 It's updated in place before every `update`, so a visual can hold on to it.
 
-| Field                    | Type                     |                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bass`, `mid`, `high`    | 0 to 1                   | 30 to 120 Hz, 250 Hz to 2 kHz and 2 to 8 kHz: from the spectrum when rox lends it, each the mean of the band's bins, or from the pool's bands. Each is spread over its own recent range, so a loud master still swings, then eased: quick to rise, slower to fall.                                                              |
-| `level`                  | 0 to 1                   | The whole spectrum's loudness, spread and eased the same way. From the spectrum, or the pool's level signal, or with neither the loudest band.                                                                                                                                                                                  |
-| `beat`                   | 0 to 1                   | A pulse: it jumps on a hit and falls back over a few frames. It's the highest beat, onset or trigger from the pool since the last frame, together with a beat detector of the host's own on the low end, which reads the spectrum when rox lends it.                                                                            |
-| `hit`                    | boolean                  | True on the one frame a hit lands, for starting something.                                                                                                                                                                                                                                                                      |
-| `spectrum`               | object or null           | The music's spectrum, below. Null when rox lent none.                                                                                                                                                                                                                                                                           |
-| `signals`                | array                    | Every signal in the user's pool, raw: `name`, `kind`, `low` and `high` in Hz, `value`, and `peak`, the highest since the last frame.                                                                                                                                                                                            |
-| `signal(nameOrIndex)`    | 0 to 1                   | One pool signal's newest value, 0 when there's none.                                                                                                                                                                                                                                                                            |
-| `time`                   | seconds                  | The playing position, as rox last sent it.                                                                                                                                                                                                                                                                                      |
-| `playing`                | boolean                  | Whether music is playing, as rox says on each signals line. An older rox doesn't say, and then it's whether the position is moving.                                                                                                                                                                                             |
-| `phase`                  | seconds                  | Seconds of music played, or the pool's running total when it has one. A clock that only moves with the music.                                                                                                                                                                                                                   |
-| `palette`                | object                   | The theme's colours as three `Color`s: `background`, `surface`, `text`, `muted`, `accent`, `highlight`; `stage`, the solid colour around a canvas's items, and `artPrimary` and `artSecondary`, the cover's colours under song theming, when rox sends them, null otherwise; and `dark`. A change of theme eases in over 0.6 s. |
-| `cover`                  | `DataTexture` or null    | The playing track's cover, 256 by 256, upright for three's UVs. Its `version` goes up when it changes, and `cover.image.data` holds the pixels.                                                                                                                                                                                 |
-| `pointer`                | `{ x, y, down }` or null | The pointer over the picture, 0 to 1 from the top left.                                                                                                                                                                                                                                                                         |
-| `width`, `height`        | pixels                   | The picture's size. It changes when rox resizes the target.                                                                                                                                                                                                                                                                     |
-| `settings`               | object                   | Every setting the manifest declares, with the value the user picked or its default. The same object all along.                                                                                                                                                                                                                  |
-| `dt`, `frame`, `elapsed` |                          | Seconds since the last frame, frames drawn, and seconds since the visual started. `elapsed` keeps going with nothing playing.                                                                                                                                                                                                   |
+| Field                    | Type                  |                                                                                                                                                                                                                                                                    |
+| ------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bass`, `mid`, `high`    | 0 to 1                | 30 to 120 Hz, 250 Hz to 2 kHz and 2 to 8 kHz: from the spectrum when rox lends it, each the mean of the band's bins, or from the pool's bands. Each is spread over its own recent range, so a loud master still swings, then eased: quick to rise, slower to fall. |
+| `level`                  | 0 to 1                | The whole spectrum's loudness, spread and eased the same way. From the spectrum, or the pool's level signal, or with neither the loudest band.                                                                                                                     |
+| `beat`                   | 0 to 1                | A pulse: it jumps on a hit and falls back over a few frames. It's the highest beat, onset or trigger from the pool since the last frame, together with a beat detector of the host's own on the low end, which reads the spectrum when rox lends it.               |
+| `hit`                    | boolean               | True on the one frame a hit lands, for starting something.                                                                                                                                                                                                         |
+| `spectrum`               | object or null        | The music's spectrum, below. Null when rox lent none.                                                                                                                                                                                                              |
+| `signals`                | array                 | Every signal in the user's pool, raw: `name`, `kind`, `low` and `high` in Hz, `value`, and `peak`, the highest since the last frame.                                                                                                                               |
+| `signal(nameOrIndex)`    | 0 to 1                | One pool signal's newest value, 0 when there's none.                                                                                                                                                                                                               |
+| `time`                   | seconds               | The playing position, as rox last sent it.                                                                                                                                                                                                                         |
+| `playing`                | boolean               | Whether music is playing, as rox says on each signals line. An older rox doesn't say, and then it's whether the position is moving.                                                                                                                                |
+| `phase`                  | seconds               | Seconds of music played, or the pool's running total when it has one. A clock that only moves with the music.                                                                                                                                                      |
+| `palette`                | object                | The theme's colours as three `Color`s, eased: see The ground.                                                                                                                                                                                                      |
+| `cover`                  | `DataTexture` or null | The playing track's cover, 256 by 256, upright for three's UVs. Its `version` goes up when it changes, and `cover.image.data` holds the pixels.                                                                                                                    |
+| `pointer`                | object                | The pointer: see The pointer.                                                                                                                                                                                                                                      |
+| `width`, `height`        | pixels                | The picture's size. It changes when rox resizes the target.                                                                                                                                                                                                        |
+| `settings`               | object                | Every setting the manifest declares, with the value the user picked or its default. The same object all along.                                                                                                                                                     |
+| `dt`, `frame`, `elapsed` |                       | Seconds since the last frame, frames drawn, and seconds since the visual started. `elapsed` keeps going with nothing playing.                                                                                                                                      |
 
 With nothing playing, rox stops sending signals. A second later every band, the level and the beat settle to 0, so a visual should still move on `elapsed` and look right at rest.
 
 The pool's bands are chosen by kind and frequency, never by name: the pool is the user's, and they can rename or remove anything. rox offers to add the five signals the package asks for when the pool lacks them.
+
+### The ground
+
+`rox.palette` holds the theme's colours as three `Color`s: `background`, `surface`, `text`, `muted`, `accent` and `highlight`; `stage`, `artPrimary` and `artSecondary` when rox sends them and null otherwise; `ground`; `dark`; and `darkness`.
+
+`ground` is the colour the picture sits on: `stage` when rox names one, else `background`. Paint the scene's background with it, or fade the picture's edges into it, and the panel belongs to the window around it instead of sitting in it as a black box. rox names a stage for a Renderer panel at full Surface Opacity, a canvas's solid stage, and the window's floor behind a backdrop while song theming is off. Under song theming the theme follows the cover, so in a window tinted a deep navy or a wine the ground is that colour. A dark ground can still be far from black, and a light one far from white.
+
+rox sends a theme's colours once, as they'll be when its own fade lands. The host eases every colour toward them over 0.35 s, rox's own pace, so a visual that reads `rox.palette.ground` every frame fades with the app. `darkness` eases from 0 for a light theme to 1 for a dark one in the same time, for a scene that turns with the theme; `dark` says where it's going. A look can set a slower fade of its own (Aero's takes 0.6 s), which rox doesn't tell a renderer, so the host keeps to the default.
+
+### The pointer
+
+`rox.pointer` is there from the first frame. rox sends the pointer only while it's over the picture and outside design mode, never to a backdrop, and a Renderer panel keeps the right button for its own menu, so a visual has to look right without it.
+
+| Field               |                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `over`              | Whether the pointer is over the picture now.                                                                 |
+| `x`, `y`            | Where it was last seen, 0 to 1 from the top left.                                                            |
+| `buttons`           | `{ left, middle, right, back, forward }`, each true while held. `down` is `buttons.left`.                    |
+| `moved`             | `{ x, y }`, how far it moved since the last frame, in the same units.                                        |
+| `scroll`            | `{ x, y }`, the lines scrolled since the last frame. `y` above 0 is the wheel turned up, away from the user. |
+| `events`            | Every line since the last frame, oldest first: `{ kind, x, y, button, dx, dy }`.                             |
+| `pressed(button)`   | True on the frame a button went down. The left when no button is named, as for each of these.                |
+| `released(button)`  | True on the frame it came up, or a leave let it go.                                                          |
+| `clicked(button)`   | True on the frame it came up having moved less than 0.8% of the picture's height since it went down.         |
+| `dragging(button)`  | True while it's held and has moved further than that.                                                        |
+| `ndc()`             | The point in normalised device coordinates, -1 to 1 with y up.                                               |
+| `raycaster(camera)` | A `Raycaster` through the point from `camera` as it's drawn this frame, the orbit's turn included.           |
+
+A press and its release inside one frame still show as both. A leave lets go of every button, and none of them counts as a click. An up with no down before it, from a press that began elsewhere, is neither.
+
+```ts
+const floor = new three.Plane(new three.Vector3(0, 1, 0), 0);
+const hit = new three.Vector3();
+
+update(dt) {
+  const { pointer } = rox;
+  if (pointer.clicked() && pointer.raycaster(camera).ray.intersectPlane(floor, hit) !== null) {
+    ripple.start(hit.x, hit.z);
+  }
+  if (pointer.dragging()) stir.push(pointer.moved.x, pointer.moved.y);
+  glow.intensity += ((pointer.over ? 1 : 0) - glow.intensity) * Math.min(dt * 4, 1);
+}
+```
+
+### The orbit
+
+A visual that returns `orbit: new Orbit(camera, options)` lets the user turn its camera with a middle or right drag and move it in and out with scroll. Once a drag lets go, the view eases back to the visual's own. A middle or right click with no drag puts it back at once. It's an offset on whatever the visual does with its camera: the host turns the camera after `update`, draws, and puts it back, so a visual that moves its camera every frame keeps its own motion under the orbit.
+
+```ts
+import { Orbit } from "../src/orbit.ts";
+
+return {
+  scene,
+  camera,
+  orbit: new Orbit(camera, { target: [0, 0, -2], yaw: 0.7, pitch: 0.2, zoom: [0.7, 1.2] }),
+};
+```
+
+| Option    |                                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `target`  | The point it turns round. The origin when left out.                                            |
+| `yaw`     | The most it turns either way round the vertical, in radians. 0.6.                              |
+| `pitch`   | The most it tips up or down. 0.3.                                                              |
+| `zoom`    | The nearest and farthest scroll takes it, as shares of the visual's own distance. 0.75 to 1.3. |
+| `buttons` | The buttons that turn it. Middle and right.                                                    |
+| `speed`   | Radians for a drag the picture's height. 2.5.                                                  |
+| `settle`  | Seconds to ease back after a drag, or null to hold where it was left. 1.5.                     |
+| `scroll`  | Whether scroll moves it in and out. True.                                                      |
+
+It's off unless a visual makes one, since only the visual knows where its camera can turn before it shows a scene's edges or the back of something drawn flat. The three examples each make one. `orbit.yaw`, `orbit.pitch` and `orbit.zoom` are the view as drawn, for a visual whose background is drawn flat and should slide with the turn. `orbit.busy` is true while a drag turns it, and `orbit.enabled = false` hands every gesture back to the visual.
 
 ### Resizing
 
@@ -167,6 +239,30 @@ const loud = spectrum.sample(TSL.vec2(TSL.screenUV.x, 0.25)).r;
 
 A peak in a wide bin reads noise louder than a narrow one does, so the top of the log row reads higher than its music sounds. Adding `0.056 * Math.log2(hz / 1000)` to a bin at `hz` makes pink noise flat, as `field` does.
 
+## Previews
+
+A visual's manifest can list up to six pictures of it, which rox shows on the package's Renderers row, on its enable card and in a viewer a click opens. Each names a file by a path from the visual's own file, with an optional `caption` and the `theme` it was taken in, `light` or `dark`, so rox shows one that suits its own theme. A `shot` says how `deno task shoot` makes it:
+
+```ts
+previews: [
+  {
+    file: "previews/field-cover.webp",
+    caption: "The spectrum as a field, coloured from a sunset cover",
+    theme: "dark",
+    shot: { at: 10.3, palette: "dark", cover: "sunset" },
+  },
+],
+```
+
+```sh
+deno task shoot field
+deno task shoot field --only field-cover.webp
+```
+
+The shoot tool draws the visual headless with the fake rox, playing the built-in piece or the `audio` file a shot names, up to `at` seconds, in the shot's `palette` (`dark` and `light` are rox's stock themes; `--help` on the preview lists the rest), at its `size` (1280x720 when left out), with its `cover`, `pointer` gestures and `settings`. ffmpeg writes the frame as WebP, PNG or JPEG by the file's name. A WebP of a soft scene runs to tens of kilobytes.
+
+Packaging copies each picture into the package's `previews/` under its own name and lists it in `plugin.json`'s `meta.previews`. It holds them to rox's rules and refuses with the reason: at most six, plain names that don't collide once they're in one folder, PNG, JPEG or WebP whose content is the format its name says, at most 2 MiB and 3840 by 2160 pixels, a caption of at most 120 characters, and a theme of `light` or `dark`. The pictures are part of the package's approved files, so changing one asks the user to switch the renderer on again.
+
 ## Previewing
 
 ### Headless, to frames or a clip
@@ -177,7 +273,7 @@ deno task preview visuals/bubbles.ts --seconds 10 --every 2 --palette aqua
 deno task preview visuals/field.ts --at 1,4.5,9 --switch aero-night@5 --cover sunset
 ```
 
-`--resize 720x720@4` draws at another size from 4 seconds on, as a size line from rox does, with each frame written at its own size. `--set look=ice` sets a declared setting from the start, and `--set look=ice@4` changes it 4 seconds in, calling the visual's `settings` hook.
+`--resize 720x720@4` draws at another size from 4 seconds on, as a size line from rox does, with each frame written at its own size. `--set look=ice` sets a declared setting from the start, and `--set look=ice@4` changes it 4 seconds in, calling the visual's `settings` hook. `--pointer` plays the pointer as `;`-separated gestures, timed in seconds: `hover@S=X,Y`, `click@S=X,Y[,BUTTON]`, `drag@S=X,Y,X2,Y2,SECONDS[,BUTTON]`, `scroll@S=X,Y,LINES` and `leave@S`, with X and Y from 0 to 1 from the top left.
 
 This renders without rox and without a window. Given an audio file, ffmpeg decodes it into memory and a fake rox works out what rox would send from it: a 2048-point FFT; each band's loudest bin in a -66 to -12 dB window, smoothed at Response 30, with rox's beat and onset rules; and the spectrum's two rows, worked out the way rox's guide describes them, for a visual whose manifest asks. Without a file it plays a synthetic piece made in code, whose first two seconds play nothing so the visual's rest shows. Frames go to `frames/preview/<visual>/` as numbered PPM files, or with `--video` straight into an MP4 with the audio. It prints how long the visual's update and three's draw took a frame. `--help` lists the options: the size, palettes and switches between them, a stop, a cover, pointer moves and clicks, and the spectrum turned on or off whatever the manifest says.
 
@@ -187,7 +283,7 @@ This renders without rox and without a window. Given an audio file, ffmpeg decod
 deno task dev
 ```
 
-Then open http://127.0.0.1:8173. The page runs the same visual with three's normal renderer (WebGPU, or WebGL 2 where the browser has no WebGPU) and feeds it a fake rox from an audio file you pick, through the browser's own analyser, spectrum included. You can pick a palette and a cover image too, and it shows a control for each setting the visual declares. Resizing the window resizes the visual as rox would. Saving a visual swaps it in without a reload. The server bundles the page and each visual with `deno bundle` and listens on 127.0.0.1 only.
+Then open http://127.0.0.1:8173. The page runs the same visual with three's normal renderer (WebGPU, or WebGL 2 where the browser has no WebGPU) and feeds it a fake rox from an audio file you pick, through the browser's own analyser, spectrum included. You can pick a palette and a cover image too, and it shows a control for each setting the visual declares. The pointer over the canvas goes to the visual as rox sends it. Resizing the window resizes the visual as rox would. Saving a visual swaps it in without a reload. The server bundles the page and each visual with `deno bundle` and listens on 127.0.0.1 only.
 
 ### Against rox's stand-in host
 
@@ -199,7 +295,15 @@ python3 tools/measure.py --standin ../rox/examples/renderers/standin.py \
   --seconds 30 --size 1920x1080 --spectrum --palette --cover dist/rox-three-field
 ```
 
-Every option but `--standin` is the stand-in's own: `--dump 300,900 --dump-dir frames` saves frames by number, `--frames 1920x1080 --resize 640x360,1280x1280` sends size lines across the run, and `--set '{"count":8}'` changes settings halfway through. With sizes it also reports each resize's cost and whether the host's textures and readback stayed flat. Linux only.
+Every option but `--standin` is the stand-in's own: `--dump 300,900 --dump-dir frames` saves frames by number, `--frames 1920x1080 --resize 640x360,1280x1280` sends size lines across the run, and `--set count=8@15` changes a setting 15 seconds in. With sizes it also reports each resize's cost and whether the host's textures and readback stayed flat. Linux only.
+
+The stand-in sends one palette and a short pointer script. `tools/drive.py` stands between it and the renderer and adds the rest: rox's light theme, a navy one song theming made and the dark one again, switched mid-run, and the pointer as a person uses it, with a left click on the water and the sky, a left drag, a middle drag, a right click and scrolls both ways. It passes the stand-in's own lines and fds through and holds its lines back while the renderer is paused, as rox does. `measure.py` measures the renderer under it:
+
+```sh
+python3 tools/measure.py --standin ../rox/examples/renderers/standin.py --seconds 60 \
+  --resizes --spectrum --palette \
+  -- python3 tools/drive.py --seconds 60 -- dist/rox-three-field/bin/rox-three "$PWD/dist/rox-three-field/rox-three.js"
+```
 
 ## Packaging and installing into rox
 
@@ -209,7 +313,8 @@ deno task package field
 
 This lays out `dist/rox-three-field/`, one package per visual:
 
-- `plugin.json`, a renderer asking for the palette, the five signals, and the cover, the spectrum and resting when the visual's manifest says so, saying it resizes unless the manifest says otherwise, and carrying its settings.
+- `plugin.json`, a renderer asking for the palette, the five signals, and the cover, the spectrum and resting when the visual's manifest says so, saying it resizes unless the manifest says otherwise, and carrying its settings and its previews.
+- `previews/`, the pictures the manifest lists, when it lists any.
 - `rox-three.js`, the host, the visual and three bundled into one file by `deno bundle`, so nothing is fetched when rox starts it.
 - `bin/rox-three`, the launcher. rox runs it with the bundle's full path and finds it in the package's `bin/` first. It runs Deno with `--cached-only --no-remote --no-npm --no-config`, the network denied, reading its own folder, the `ROX_` variables and FFI.
 
@@ -251,7 +356,7 @@ The main thread is three's draw on the CPU plus the copy into rox's slot, withou
 
 ## Platforms
 
-Linux is where it's built and tested. macOS lends the shared memory the same way, and the host maps it through the same code with macOS's libc, but it has never run there. Windows lends section handles that need `MapViewOfFile`, which the host doesn't have: it exits with a message saying so. The launcher is a shell script, so Windows would need its own. The browser preview has been type-checked and served, but never opened in a browser.
+Linux is where it's built and tested. macOS lends the shared memory the same way, and the host maps it through the same code with macOS's libc, but it has never run there. Windows lends section handles that need `MapViewOfFile`, which the host doesn't have: it exits with a message saying so. The launcher is a shell script, so Windows would need its own. The browser preview has been type-checked, but never opened in a browser, its pointer included.
 
 ## Licence
 

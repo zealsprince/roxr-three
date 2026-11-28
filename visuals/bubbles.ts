@@ -3,7 +3,11 @@
 // ways to read `rox.spectrum`: the bubbles take `rox.spectrum.log` on the
 // CPU, and the sky samples `rox.spectrum.texture` in its shader. The glass is
 // three's physical material reflecting an environment made in code.
+//
+// The bubble under the pointer swells a little, found with the pointer's ray
+// against each bubble's sphere, and a middle or right drag turns the row.
 
+import { Orbit } from "../src/orbit.ts";
 import type { Manifest, SettingsOf, Visual } from "../src/visual.ts";
 
 export const manifest = {
@@ -21,6 +25,14 @@ export const manifest = {
         { value: "clear", label: "Clear" },
         { value: "frosted", label: "Frosted" },
       ],
+    },
+  ],
+  previews: [
+    {
+      file: "previews/bubbles.webp",
+      caption: "Sixteen bubbles, each swelling with its slice of the spectrum",
+      theme: "dark",
+      shot: { at: 9.4 },
     },
   ],
 } as const satisfies Manifest;
@@ -103,6 +115,7 @@ const bubbles: Visual<SettingsOf<typeof manifest>> = (three, rox) => {
   const position = new three.Vector3();
   const scale = new three.Vector3();
   const sizes = new Float32Array(MAX);
+  const near = new Float32Array(MAX);
   let spread: number = rox.settings.count;
 
   return {
@@ -110,6 +123,7 @@ const bubbles: Visual<SettingsOf<typeof manifest>> = (three, rox) => {
     camera,
     bloom: { strength: 0.4, radius: 0.5, threshold: 0.9 },
     toneMapping: three.ACESFilmicToneMapping,
+    orbit: new Orbit(camera, { yaw: 0.5, pitch: 0.25 }),
     update(dt) {
       tint.value.copy(rox.palette.accent);
 
@@ -126,6 +140,8 @@ const bubbles: Visual<SettingsOf<typeof manifest>> = (three, rox) => {
       mesh.count = drawn;
 
       const log = rox.spectrum?.log;
+      // The ray is cast once a frame; each bubble tests its own sphere against it.
+      const ray = rox.pointer.over ? rox.pointer.raycaster(camera).ray : null;
       // The row fills most of what the camera sees across at its depth.
       const span = 2 * Math.tan(((camera.fov / 2) * Math.PI) / 180) * camera.position.z * camera.aspect *
         0.85;
@@ -142,11 +158,13 @@ const bubbles: Visual<SettingsOf<typeof manifest>> = (three, rox) => {
         // Fewer bubbles are larger, so the row still fills the picture.
         const room = 16 / Math.max(spread, 4);
         const scaleBy = Math.min(Math.sqrt(room), 1.6);
-        const size = i < count ? (0.35 + heard * 0.6) * scaleBy : 0;
-        sizes[i] += (size - sizes[i]) * Math.min(dt * 8, 1);
-
         const bob = Math.sin(rox.elapsed * 0.8 + i * 0.7) * 0.3;
         position.set((across - 0.5) * span, bob, 0);
+
+        const under = ray !== null && ray.distanceToPoint(position) < sizes[i] ? 1 : 0;
+        near[i] += (under - near[i]) * Math.min(dt * 6, 1);
+        const size = i < count ? (0.35 + heard * 0.6) * scaleBy * (1 + near[i] * 0.25) : 0;
+        sizes[i] += (size - sizes[i]) * Math.min(dt * 8, 1);
         scale.setScalar(sizes[i]);
         mesh.setMatrixAt(i, matrix.compose(position, quaternion, scale));
       }

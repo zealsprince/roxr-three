@@ -99,13 +99,32 @@ Deno.test("signals, the pointer, the palette, the cover and pause", () => {
     time: 1,
     playing: null,
   });
-  assertEquals(parse(GUIDE.pointer), { type: "pointer", kind: "move", x: 0.27, y: 0.36, button: null });
+  assertEquals(parse(GUIDE.pointer), {
+    type: "pointer",
+    kind: "move",
+    x: 0.27,
+    y: 0.36,
+    button: null,
+    dx: 0,
+    dy: 0,
+  });
   assertEquals(parse('{"pointer":{"kind":"down","x":0.5,"y":0.5,"button":"left"}}'), {
     type: "pointer",
     kind: "down",
     x: 0.5,
     y: 0.5,
     button: "left",
+    dx: 0,
+    dy: 0,
+  });
+  assertEquals(parse('{"pointer":{"kind":"scroll","x":0.25,"y":1.0,"dx":0.0,"dy":-1.0}}'), {
+    type: "pointer",
+    kind: "scroll",
+    x: 0.25,
+    y: 1,
+    button: null,
+    dx: 0,
+    dy: -1,
   });
   assertEquals(parse('{"pointer":{"kind":"leave"}}'), {
     type: "pointer",
@@ -113,6 +132,8 @@ Deno.test("signals, the pointer, the palette, the cover and pause", () => {
     x: null,
     y: null,
     button: null,
+    dx: 0,
+    dy: 0,
   });
   assertEquals(parse(GUIDE.palette), {
     type: "palette",
