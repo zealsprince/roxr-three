@@ -64,7 +64,6 @@ Deno.test("the size line and the settings line", () => {
   assertEquals(parse(GUIDE.size), { type: "size", width: 1600, height: 896 });
   assertEquals(parse(GUIDE.settings), { type: "settings", values: { look: "ember", rate: 60 } });
 
-  // A size that isn't whole pixels isn't one rox sends.
   for (const line of ['{"size":{"width":16.5,"height":9}}', '{"size":{"width":16}}', '{"size":null}']) {
     assertEquals(parse(line), { type: "unknown" }, line);
   }
@@ -92,7 +91,7 @@ Deno.test("signals, the pointer, the palette, the cover and pause", () => {
     time: 0,
     playing: false,
   });
-  // An older rox sent no `playing`.
+
   assertEquals(parse('{"signals":[0.5],"time":1}'), {
     type: "signals",
     values: [0.5],

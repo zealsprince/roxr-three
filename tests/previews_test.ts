@@ -2,7 +2,6 @@ import { assert, assertEquals } from "./assert.ts";
 import { badPreviews, checkPicture, packagedName, sniff } from "../tools/previews.ts";
 import { rendererJson } from "../tools/manifest.ts";
 
-/** A PNG header that claims `width` by `height`: enough for the header check. */
 function png(width: number, height: number): Uint8Array {
   const out = new Uint8Array(33);
   out.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
@@ -37,7 +36,6 @@ function webp(kind: "VP8 " | "VP8L" | "VP8X", width: number, height: number): Ui
 }
 
 function jpeg(width: number, height: number): Uint8Array {
-  // SOI, an APP0 of 16 bytes, then a baseline SOF0.
   const out = new Uint8Array(2 + 18 + 19);
   out.set([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
   out.set([0xff, 0xc0, 0, 17, 8], 20);

@@ -3,7 +3,7 @@ import { Beat, REFRACTORY } from "../src/beat.ts";
 
 const DT = 1 / 60;
 
-/** rox's smoothing at Response 30: rising at about 21.5 a second and falling at 5.7. */
+/** The guide's smoothing at Response 30: rising at about 21.5 a second, falling at 5.7. */
 function smoothed(raw: number[]): number[] {
   let value = 0;
   return raw.map((r) => {
@@ -17,7 +17,6 @@ function beats(low: number[], level: number, place: number): number[] {
   return low.flatMap((l, i) => beat.step({ low: l, level, place, onset: false }, DT) >= 0.15 ? [i] : []);
 }
 
-/** A loud kick ringing through most of the beat: up to near 1, down only to `floor`. */
 function ringingKicks(bpm: number, floor: number, seconds: number): number[] {
   const period = 60 / bpm;
   return smoothed(Array.from({ length: Math.round(seconds / DT) }, (_, i) => {

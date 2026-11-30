@@ -1,7 +1,4 @@
 /// <reference lib="dom" />
-// The browser preview, for writing a visual: the same visual module, drawn
-// by three on a real canvas and fed a fake rox from an audio file you pick.
-// `deno task dev` serves it and swaps the visual in again whenever you save.
 
 import * as THREE from "three/webgpu";
 
@@ -15,11 +12,7 @@ import { Stage } from "../src/stage.ts";
 import type { Manifest, Visual, VisualScene } from "../src/visual.ts";
 import { PALETTES } from "./palettes.ts";
 
-/**
- * An AnalyserNode applies a Blackman window and divides by the FFT's size,
- * which puts a full-scale sine at about -13.6 dB. rox measures against a
- * full-scale sine, so this brings the two together.
- */
+/** An AnalyserNode puts a full-scale sine at about -13.6 dB (Blackman window, divided by the FFT size). */
 const ANALYSER_TO_FULL_SCALE = -20 * Math.log10(0.42 / 2);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -44,7 +37,6 @@ state.take({ type: "pool", entries: hub.pool });
 let stage: Stage | null = null;
 let version = 0;
 
-/** Frees what an old scene holds on the GPU before the new one replaces it. */
 function dispose(scene: THREE.Scene): void {
   scene.traverse((object) => {
     const mesh = object as THREE.Mesh;
@@ -59,12 +51,8 @@ async function load(name: string): Promise<void> {
       `/visual/${name}.js?v=${++version}`
     );
 
-    // rox lends the spectrum only to a visual that asks. Once lent it stays
-    // for the page's life, which a visual that doesn't ask simply ignores.
     if (module.manifest?.spectrum) state.lendSpectrum();
 
-    // A value the user set that the new declaration still takes is kept, as
-    // rox keeps a target's stored values across a changed manifest.
     const declared = module.manifest?.settings ?? [];
     state.declare(declared);
     state.changedSettings();
@@ -77,7 +65,6 @@ async function load(name: string): Promise<void> {
     stage.resize(state.rox.width, state.rox.height);
     status.textContent = `${name} loaded`;
   } catch (error) {
-    // A broken save leaves the last working visual running.
     status.textContent = `${name}: ${error}`;
     console.error(error);
   }
@@ -112,8 +99,7 @@ canvas.addEventListener(
 );
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 canvas.addEventListener("wheel", (event) => {
-  // rox counts lines, 20 pixels a line, with the wheel turned up above 0;
-  // the browser's deltaY runs the other way.
+  // rox counts lines, 20 pixels a line, with the wheel turned up above 0. The browser's deltaY runs the other way.
   event.preventDefault();
   const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY : event.deltaY / 20;
   point("scroll", event, null, -lines);
@@ -121,7 +107,6 @@ canvas.addEventListener("wheel", (event) => {
 
 // ── The visual's settings, a control for each the manifest declares ──
 
-/** Sets one setting the way a settings line does: the whole set, one of them changed. */
 function set(key: string, value: SettingValue): void {
   state.takeSettings({ ...state.rox.settings, [key]: value });
 }
@@ -147,7 +132,6 @@ function controls(declared: readonly Setting[]): void {
       box.addEventListener("change", () => set(setting.key, box.checked));
       label.append(box);
     } else {
-      // A range with no step of its own moves in hundredths of it.
       const range = document.createElement("input");
       range.type = "range";
       range.min = String(setting.min);
@@ -170,8 +154,7 @@ function controls(declared: readonly Setting[]): void {
 // ── The music ──
 
 let analyser: AnalyserNode | null = null;
-// An AnalyserNode hands back FFT_SIZE / 2 bins. rox's FFT has one more, at
-// the top, which nothing here reads past the linear row's 11 kHz.
+
 const spectrum = new Float32Array(FFT_SIZE / 2);
 const log = new Float32Array(LOG_BINS);
 const linear = new Float32Array(LINEAR_BINS);
@@ -179,7 +162,6 @@ const linear = new Float32Array(LINEAR_BINS);
 audio.addEventListener("play", () => {
   if (analyser !== null) return;
 
-  // An AudioContext can only start from a user's gesture, and play is one.
   const context = new AudioContext();
   analyser = context.createAnalyser();
   analyser.fftSize = FFT_SIZE;
@@ -205,7 +187,6 @@ $<HTMLInputElement>("cover-file").addEventListener("change", async (event) => {
   const file = (event.target as HTMLInputElement).files?.[0];
   if (file === undefined) return;
 
-  // Fitted into 256 by 256 and centred on transparency, as rox does.
   const image = await createImageBitmap(file);
   const square = new OffscreenCanvas(256, 256);
   const context = square.getContext("2d")!;
@@ -229,7 +210,6 @@ renderer.setAnimationLoop((now: number) => {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
 
-  // rox sends signals only while music plays.
   if (analyser !== null && !audio.paused) {
     analyser.getFloatFrequencyData(spectrum);
     for (let k = 0; k < spectrum.length; k++) spectrum[k] += ANALYSER_TO_FULL_SCALE;
@@ -243,7 +223,6 @@ renderer.setAnimationLoop((now: number) => {
       state.spectrum(log, linear, true);
     }
   } else if (state.rox.spectrum !== null) {
-    // rox writes zeros once playback stops and leaves the block alone.
     state.spectrum(log.fill(0), linear.fill(0), false);
   }
 

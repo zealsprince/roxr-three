@@ -1,7 +1,6 @@
 import { assert, assertEquals } from "./assert.ts";
 import { accept, badSettings, defaultOf, type Setting, valuesFor } from "../src/settings.ts";
 
-// Plasma's declaration, as rox's guide gives it.
 const PLASMA: Setting[] = [
   {
     key: "look",
@@ -98,12 +97,10 @@ Deno.test("each of rox's rules refuses a declaration, saying which setting and w
     assert(why !== null && why.includes(says), `${JSON.stringify(settings).slice(0, 80)}: ${why}`);
   }
 
-  // The reason names the setting by its key.
   assert(badSettings(bool({ title: "" }))!.startsWith(`setting "a"`), "named");
 });
 
 Deno.test("at the limits rox allows, a declaration passes", () => {
-  // 32 settings, a 32-byte key, 48-character text, 32 choices of 64-byte values.
   const choices = Array.from(
     { length: 32 },
     (_, i) => ({ value: `${i}`.padStart(64, "v"), label: "L".repeat(48) }),

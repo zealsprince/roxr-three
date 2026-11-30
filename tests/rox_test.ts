@@ -51,7 +51,6 @@ Deno.test("a pulse is kept until a frame reads it, then the next line replaces i
   const second = s.step(DT);
   assertEquals([second.beat, second.hit, second.signals[4].peak], [0.05, false, 0.05]);
 
-  // A frame with no line holds the newest value and fires nothing.
   const third = s.step(DT);
   assertEquals([third.beat, third.hit], [0.05, false]);
 });
@@ -146,8 +145,6 @@ Deno.test("the ground is the stage when rox names one, else the background, and 
   const palette = s.rox.palette;
   assertEquals([palette.stage?.getHexString(), palette.ground.getHexString()], ["102030", "102030"]);
 
-  // Surface Opacity under 100%: rox leaves the stage out, and the ground
-  // goes back to the background over the ease rather than at once.
   s.take(parse(LINE(',"dark":true')));
   s.step(DT);
   assertEquals(palette.stage, null);
@@ -195,8 +192,6 @@ Deno.test("with the spectrum lent, the bands follow it and leave the pool's band
   assert(s.rox.spectrum !== null, "lent");
   assertEquals(s.step(DT).spectrum!.log[20], 0);
 
-  // Loud low bins only, while the pool says the highs are loud: the bass
-  // follows the spectrum and the highs stay down.
   const log = new Float32Array(128);
   for (let i = 7; i < 33; i++) log[i] = 0.9;
   for (let i = 0; i < 40; i++) {
@@ -213,7 +208,6 @@ Deno.test("a kick in the spectrum fires the host's own beat", () => {
   const log = new Float32Array(128);
   let hits = 0;
 
-  // Two seconds of kicks at 120 a minute over a steady bed.
   for (let i = 0; i < 120 * 2; i++) {
     const since = (i % 30) * DT;
     for (let b = 0; b < 128; b++) log[b] = 0.45 + (b < 40 ? 0.5 * Math.exp(-since / 0.08) : 0);
@@ -230,7 +224,6 @@ Deno.test("playing comes from the wire's key, and is inferred for a rox without 
   said.take(parse('{"signals":[0,0,0,0,0],"time":5,"playing":true}'));
   assertEquals(said.step(DT).playing, true, "a held position still plays when rox says so");
 
-  // The last line said playing, then nothing came for longer than rox ever waits.
   for (let i = 0; i < 150; i++) said.step(DT);
   assertEquals(said.rox.playing, false);
 
@@ -289,7 +282,6 @@ Deno.test("a settings line changes the values in place and names the keys that m
   assertEquals(s.changedSettings(), ["look"]);
   assertEquals(s.changedSettings(), [], "asked once");
 
-  // Held to the declaration: an unknown key goes, a value it doesn't take is the default.
   s.take(parse('{"settings":{"look":"dusk","count":7,"extra":1}}'));
   assertEquals(held, { look: "day", count: 7 });
   assertEquals(s.changedSettings().sort(), ["count", "look"]);

@@ -70,7 +70,6 @@ Deno.test("a loud track still swings, and a quiet passage after it reads quiet",
   const eased = new Eased();
   const feed = (value: number) => eased.toward(range.adapt(value, DT), BASS_EASE, DT);
 
-  // Twenty seconds of a master holding the bass between 0.75 and 1.
   let seen = [1, 0];
   for (let frame = 0; frame < 60 * 20; frame++) {
     const low = feed(1 - 0.25 * ((frame % 30) / 30));

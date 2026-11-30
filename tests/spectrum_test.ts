@@ -13,7 +13,6 @@ import {
 } from "../src/layout.ts";
 import { rowsFromDb, SpectrumState, TEXTURE_WIDTH } from "../src/spectrum.ts";
 
-/** A block with the header the guide's table gives, rows filled with `log` and `linear`. */
 function block(seq: bigint, log = 0, linear = 0, playing = true): Uint8Array {
   const bytes = new Uint8Array(SPECTRUM_BYTES);
   const view = new DataView(bytes.buffer);
@@ -88,7 +87,6 @@ Deno.test("a block that isn't rox's says why", () => {
   new DataView(outside.buffer).setUint32(68, 4000, true);
   assertEquals(spectrumLayout(outside), "the spectrum mapping's rows fall outside it");
 
-  // A later version keeps every offset, so it still reads.
   const later = block(2n);
   new DataView(later.buffer).setUint32(4, 2, true);
   assertEquals(typeof spectrumLayout(later), "object");
@@ -128,7 +126,6 @@ Deno.test("the texture is 512 by 2: the log row stretched along v = 0.25, the li
   log[64] = 1;
   linear[300] = 1;
 
-  // Long enough for the smoothing to settle on the raw rows.
   state.take(log, linear, true);
   for (let i = 0; i < 120; i++) state.step(1 / 60);
 
@@ -136,7 +133,6 @@ Deno.test("the texture is 512 by 2: the log row stretched along v = 0.25, the li
   const data = texture.image.data as Uint8Array;
   assertEquals([texture.image.width, texture.image.height], [TEXTURE_WIDTH, 2]);
 
-  // Bin 64's centre is texel 64 * 4 + 1.5, so the two texels either side of it read it most.
   assert(data[257] > 200 && data[258] > 200, `${data[256]} ${data[257]} ${data[258]} ${data[259]}`);
   assertEquals([data[100], data[TEXTURE_WIDTH + 300], data[TEXTURE_WIDTH + 299]], [0, 255, 0]);
 });
@@ -151,14 +147,11 @@ Deno.test("the fake rox's rows: a sine at its own level in its own bin, in both 
   const { log, linear } = rows();
   const fft = new Spectrum();
 
-  // 990.5 Hz is linear bin 46, and at 44.1 kHz an FFT bin centre, so it
-  // reads its level there without the window's scalloping.
   rowsFromDb(fft.analyse(tone(990.5273, -39), FFT_SIZE), rate / FFT_SIZE, log, linear);
   assertNear(linear[46], 0.5, 0.01);
   assertNear(log[logBin(990.5)], 0.5, 0.03);
   assert(linear[40] < 0.2 && log[30] < 0.1, `${linear[40]} ${log[30]}`);
 
-  // A low tone peaks in its own bin and lights its neighbours, as the guide says.
   rowsFromDb(fft.analyse(tone(100, -20), FFT_SIZE), rate / FFT_SIZE, log, linear);
   const top = log.indexOf(Math.max(...log));
   assert(Math.abs(top - 29) <= 1, `peaked in bin ${top}`);

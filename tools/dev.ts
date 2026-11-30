@@ -1,9 +1,4 @@
-// The browser preview's server, for the author's own browser: serves
-// preview/index.html, bundles the page and each visual for the browser with
-// `deno bundle`, and tells the page to swap the visual when a file changes.
-// It listens on 127.0.0.1 only.
-//
-//   deno task dev, then open http://127.0.0.1:8173
+// Listens on 127.0.0.1 only.
 
 import { command } from "./spawn.ts";
 
@@ -11,7 +6,6 @@ const PORT = 8173;
 const root = new URL("../", import.meta.url).pathname;
 const encoder = new TextEncoder();
 
-/** Bundles kept until a file under watch changes. */
 const bundles = new Map<string, string>();
 const listeners = new Set<ReadableStreamDefaultController<Uint8Array>>();
 

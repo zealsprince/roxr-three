@@ -12,7 +12,6 @@ import {
   slotBytes,
 } from "../src/layout.ts";
 
-/** A block with the header rox writes. */
 function block(width: number, height: number): Uint8Array {
   const bytes = new Uint8Array(blockBytes(width, height));
   const view = new DataView(bytes.buffer);
@@ -80,18 +79,16 @@ Deno.test("a frame goes odd, pixels, stamp, even, into slot n % 2", () => {
   }
 
   assertEquals(writer.slotOffset(1), slot1);
-  // The header is left as rox wrote it.
+
   assertEquals(badFrameHeader(bytes, width, height), null);
 });
 
 Deno.test("a frame smaller than the mapping says its size and packs its rows at its own width", () => {
-  // The mapping at 64 by 8, a frame drawn at 20 by 3 after a size line.
   const bytes = block(64, 8);
   const view = new DataView(bytes.buffer);
   const writer = new FrameWriter(bytes, 64, 8);
   const base = 4096 + slotBytes(64, 8);
 
-  // Whatever an earlier, larger frame left past the new one stays as it was.
   bytes.fill(0xee, base + 64, base + 64 + 64 * 4 * 8);
 
   const slot = writer.write(
@@ -109,7 +106,6 @@ Deno.test("a frame smaller than the mapping says its size and packs its rows at 
   assertEquals(slot, 1);
   assertEquals([view.getUint32(base + 16, true), view.getUint32(base + 20, true)], [20, 3]);
 
-  // Row 1 starts 80 bytes in, right after row 0: packed at 20 wide, not 64.
   assertEquals([bytes[base + 64 + 79], bytes[base + 64 + 80], bytes[base + 64 + 239]], [1, 2, 3]);
   assertEquals(bytes[base + 64 + 240], 0xee);
 });

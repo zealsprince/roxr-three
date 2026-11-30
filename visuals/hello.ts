@@ -1,8 +1,3 @@
-// A lit knot that swells with the bass, flashes on the beat and wears the
-// theme's colours. The smallest useful visual: start from this one. It sits
-// on the colour around it, leans toward the pointer, spins on a click, and
-// lets a middle or right drag turn the view.
-
 import type { Manifest, Visual } from "../src/visual.ts";
 import { Orbit } from "../src/orbit.ts";
 
@@ -34,7 +29,6 @@ const hello: Visual = (three, rox) => {
   const knot = new three.Mesh(new three.TorusKnotGeometry(1, 0.32, 300, 48), material);
   scene.add(knot);
 
-  // A key light from above, and a rim from behind in the highlight colour.
   const key = new three.DirectionalLight(0xffffff, 2.5);
   key.position.set(3, 4, 5);
   const rim = new three.DirectionalLight(0xffffff, 4);
@@ -51,23 +45,17 @@ const hello: Visual = (three, rox) => {
     camera,
     bloom,
     toneMapping: three.ACESFilmicToneMapping,
-    // Off unless a visual makes one: the host can't know where a camera
-    // may turn before it shows a scene's edges.
     orbit: new Orbit(camera, { yaw: 0.8, pitch: 0.4 }),
     update(dt) {
       const { palette, pointer } = rox;
 
-      // The ground is what the picture sits on, so the panel blends into the window.
       scene.background = palette.ground;
       material.color.copy(palette.accent);
       rim.color.copy(palette.highlight);
 
-      // The emissive flash is the beat, and bloom spreads it.
       material.emissive.copy(palette.highlight).multiplyScalar(rox.beat * 0.8);
       bloom.strength = 0.25 + rox.beat * 0.7;
 
-      // It looks toward the pointer while it's over the picture, and a
-      // left click throws it into a quick spin that winds down.
       const toward = pointer.over ? pointer.ndc() : { x: 0, y: 0 };
       lean.x += (toward.x - lean.x) * Math.min(dt * 3, 1);
       lean.y += (toward.y - lean.y) * Math.min(dt * 3, 1);

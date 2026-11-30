@@ -1,6 +1,3 @@
-# On a version tag: test, package the three example visuals as .roxr files
-# through the repo's flake, and attach them to the tag's release with their
-# sha256 sums. The tag has to be v and deno.json's version.
 name: Release
 
 on:
@@ -48,7 +45,7 @@ jobs:
 
           The three example visuals come packaged as renderers, each at version $VERSION: Hello (rox-three-hello.roxr), Bubbles (rox-three-bubbles.roxr) and Field (rox-three-field.roxr). Each needs Deno 2.8 or later where rox can find it. SHA256SUMS lists each file's sha256.
 
-          To build on the host, vendor it from this tag's source: the README's Vendoring the host says how.
+          To build on the host, vendor it from this tag's source: docs/tools.md's Vendoring the host says how.
           NOTES
           gh release create "$GITHUB_REF_NAME" \
             dist/rox-three-hello.roxr dist/rox-three-bubbles.roxr dist/rox-three-field.roxr dist/SHA256SUMS \

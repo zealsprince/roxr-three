@@ -1,7 +1,3 @@
-// Runs a visual under the host straight from the repo, for a stand-in rox or
-// a debug run under a real one: `deno task run visuals/hello.ts`. A package
-// bundles the same two pieces into one file instead.
-
 import { pathToFileURL } from "node:url";
 
 import { run } from "../src/host.ts";

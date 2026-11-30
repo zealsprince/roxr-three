@@ -38,7 +38,6 @@ Deno.test("the gate is a smoothstep from the threshold, and 0 passes the value",
   assertEquals(gate(1, 0.5), 1);
 });
 
-/** Steps a hub on the same audio frame after frame, returning each step's values. */
 function run(hub: Hub, audio: (frame: number) => Float32Array, frames: number): number[][] {
   const spectrum = new Spectrum();
   return Array.from({ length: frames }, (_, i) => {
@@ -103,8 +102,6 @@ Deno.test("a beat fires on a ringing kick under a loud master, where an onset st
     { kind: "beat", low: 30, high: 120, name: "Beat" },
   ]);
 
-  // Kicks at 120 a minute that ring through most of the beat, above -12 dB
-  // at their top and never far below it.
   const frames = 60 * 6;
   const period = 30;
   const kick = (i: number) => {

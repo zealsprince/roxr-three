@@ -1,8 +1,6 @@
 {
   description = "rox-three, a host for writing rox visuals in Three.js";
 
-  # The same nixpkgs pins as Ember's and rox's flakes, so little or nothing
-  # new downloads.
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     # nixpkgs 26.11 dropped x86_64-darwin and refuses to evaluate for it.
@@ -27,16 +25,13 @@
     {
       devShells = forEachSystem (pkgs: {
         default = pkgs.mkShell {
-          # Deno runs everything. ffmpeg decodes the preview's audio and
-          # makes clips, and Python runs the stand-in rox in tools/.
           packages = [
             pkgs.deno
             pkgs.ffmpeg
             pkgs.python3
           ];
 
-          # Deno's WebGPU dlopens the Vulkan loader, which NixOS keeps off
-          # every default library path.
+          # Deno's WebGPU dlopens the Vulkan loader, which NixOS keeps off every default library path.
           env = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
             LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.vulkan-loader ];
           };

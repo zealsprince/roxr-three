@@ -93,7 +93,6 @@ Deno.test("the raycaster goes from the camera through the point", () => {
   const middle = pointer(["move", 0.5, 0.5, null]).raycaster(camera).ray;
   assertNear(middle.direction.z, -1, 1e-6);
 
-  // Right of middle aims right, below it aims down.
   const off = pointer(["move", 0.9, 0.8, null]).raycaster(camera).ray;
   assert(off.direction.x > 0.1 && off.direction.y < -0.05, `${off.direction.toArray()}`);
 });

@@ -34,7 +34,6 @@ interface Read {
   madeBy: number;
 }
 
-/** Every entry by the central directory, inflated and checked against its CRC. */
 function read(bytes: Uint8Array): Read[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const end = bytes.length - 22;
@@ -115,7 +114,7 @@ Deno.test("what the OS writes stays out, as rox leaves it out of a package", asy
 
 Deno.test("a link or two names that differ only by case are refused", async () => {
   const linked = await scratch("link", { "renderer.json": "{}" });
-  // Through ln, since Deno.symlink wants the whole filesystem writable.
+
   const ln = await command("ln", { args: ["-s", "renderer.json", `${linked}/src/link`] }).output();
   assert(ln.success, "ln made the link");
   const why = await refusal(entriesOf(`${linked}/src`));
