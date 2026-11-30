@@ -2,7 +2,7 @@ import { assert, assertEquals } from "./assert.ts";
 import { MANIFEST, rendererJson } from "../tools/manifest.ts";
 
 const info = (manifest: Record<string, unknown>) => ({
-  id: "rox-three-test",
+  id: "zealsprince-three-test",
   version: "0.1.0",
   author: "zealsprince",
   manifest: { label: "Test", description: "A test.", ...manifest },

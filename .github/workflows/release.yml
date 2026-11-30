@@ -33,7 +33,7 @@ jobs:
         run: |
           nix develop --command sh -c 'for visual in hello bubbles field; do deno task package "$visual" || exit 1; done'
           cd dist
-          sha256sum rox-three-*.roxr > SHA256SUMS
+          sha256sum zealsprince-three-*.roxr > SHA256SUMS
           cat SHA256SUMS
 
       - name: Publish
@@ -43,11 +43,11 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
           rox-three $VERSION, a host for writing rox renderers in Three.js under Deno.
 
-          The three example visuals come packaged as renderers, each at version $VERSION: Hello (rox-three-hello.roxr), Bubbles (rox-three-bubbles.roxr) and Field (rox-three-field.roxr). Each needs Deno 2.8 or later where rox can find it. SHA256SUMS lists each file's sha256.
+          The three example visuals come packaged as renderers, each at version $VERSION: Hello (zealsprince-three-hello.roxr), Bubbles (zealsprince-three-bubbles.roxr) and Field (zealsprince-three-field.roxr). Each needs Deno 2.8 or later where rox can find it. SHA256SUMS lists each file's sha256.
 
           To build on the host, vendor it from this tag's source: docs/tools.md's Vendoring the host says how.
           NOTES
           gh release create "$GITHUB_REF_NAME" \
-            dist/rox-three-hello.roxr dist/rox-three-bubbles.roxr dist/rox-three-field.roxr dist/SHA256SUMS \
+            dist/zealsprince-three-hello.roxr dist/zealsprince-three-bubbles.roxr dist/zealsprince-three-field.roxr dist/SHA256SUMS \
             --title "rox-three $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md"

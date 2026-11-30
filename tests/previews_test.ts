@@ -90,7 +90,7 @@ Deno.test("the declaration is held to rox's rules", () => {
 Deno.test("renderer.json lists them under meta, by the name the package carries", () => {
   assertEquals(packagedName("../previews/day.webp"), "previews/day.webp");
   const json = rendererJson({
-    id: "rox-three-test",
+    id: "zealsprince-three-test",
     version: "0.1.0",
     author: "zealsprince",
     manifest: {

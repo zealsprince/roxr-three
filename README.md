@@ -30,7 +30,7 @@ If rox's log (F12) says "deno: not found", add the folder `dirname $(command -v 
 deno task package field
 ```
 
-That writes `dist/rox-three-field.roxr`. The other examples are `hello` and `bubbles`.
+That writes `dist/zealsprince-three-field.roxr`. The other examples are `hello` and `bubbles`.
 
 ```sh
 deno task check
