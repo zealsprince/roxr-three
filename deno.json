@@ -1,4 +1,5 @@
 {
+  "version": "0.1.0",
   "imports": {
     "three": "npm:three@0.187.0",
     "three/": "npm:/three@0.187.0/",
@@ -12,7 +13,7 @@
     "package": "deno run --allow-read --allow-write=dist,.cache --allow-run=deno --allow-env tools/package.ts --license \"MIT OR Apache-2.0\"",
     "shoot": "deno run --allow-read --allow-write=frames,visuals/previews --allow-run --allow-env tools/shoot.ts",
     "check": "deno check src/ visuals/ preview/ tools/ tests/",
-    "test": "deno test --allow-read tests/"
+    "test": "deno test --allow-read --allow-write=.cache --allow-run=ln --allow-env tests/"
   },
   "fmt": {
     "lineWidth": 110,

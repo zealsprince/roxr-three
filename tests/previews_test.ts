@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "./assert.ts";
 import { badPreviews, checkPicture, packagedName, sniff } from "../tools/previews.ts";
-import { pluginJson } from "../tools/manifest.ts";
+import { rendererJson } from "../tools/manifest.ts";
 
 /** A PNG header that claims `width` by `height`: enough for the header check. */
 function png(width: number, height: number): Uint8Array {
@@ -89,9 +89,9 @@ Deno.test("the declaration is held to rox's rules", () => {
   assert(String(badPreviews([{ file: "a‮.png" }])).includes("plain name"), "a direction mark");
 });
 
-Deno.test("plugin.json lists them under meta, by the name the package carries", () => {
+Deno.test("renderer.json lists them under meta, by the name the package carries", () => {
   assertEquals(packagedName("../previews/day.webp"), "previews/day.webp");
-  const json = pluginJson({
+  const json = rendererJson({
     id: "rox-three-test",
     version: "0.1.0",
     author: "zealsprince",
@@ -109,7 +109,7 @@ Deno.test("plugin.json lists them under meta, by the name the package carries", 
     { file: "previews/light.png", theme: "light" },
   ]);
 
-  const none = pluginJson({
+  const none = rendererJson({
     id: "t",
     version: "0.1.0",
     author: "z",

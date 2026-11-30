@@ -261,7 +261,7 @@ deno task shoot field --only field-cover.webp
 
 The shoot tool draws the visual headless with the fake rox, playing the built-in piece or the `audio` file a shot names, up to `at` seconds, in the shot's `palette` (`dark` and `light` are rox's stock themes; `--help` on the preview lists the rest), at its `size` (1280x720 when left out), with its `cover`, `pointer` gestures and `settings`. ffmpeg writes the frame as WebP, PNG or JPEG by the file's name. A WebP of a soft scene runs to tens of kilobytes.
 
-Packaging copies each picture into the package's `previews/` under its own name and lists it in `plugin.json`'s `meta.previews`. It holds them to rox's rules and refuses with the reason: at most six, plain names that don't collide once they're in one folder, PNG, JPEG or WebP whose content is the format its name says, at most 2 MiB and 3840 by 2160 pixels, a caption of at most 120 characters, and a theme of `light` or `dark`. The pictures are part of the package's approved files, so changing one asks the user to switch the renderer on again.
+Packaging copies each picture into the package's `previews/` under its own name and lists it in `renderer.json`'s `meta.previews`. It holds them to rox's rules and refuses with the reason: at most six, plain names that don't collide once they're in one folder, PNG, JPEG or WebP whose content is the format its name says, at most 2 MiB and 3840 by 2160 pixels, a caption of at most 120 characters, and a theme of `light` or `dark`. The pictures are part of the package's approved files, so changing one asks the user to switch the renderer on again.
 
 ## Previewing
 
@@ -311,26 +311,53 @@ python3 tools/measure.py --standin ../rox/examples/renderers/standin.py --second
 deno task package field
 ```
 
-This lays out `dist/rox-three-field/`, one package per visual:
+This lays out `dist/rox-three-field/`, one folder per visual, and packs it as `dist/rox-three-field.roxr`, the file rox installs. The folder holds:
 
-- `plugin.json`, a renderer asking for the palette, the five signals, and the cover, the spectrum and resting when the visual's manifest says so, saying it resizes unless the manifest says otherwise, and carrying its settings and its previews.
+- `renderer.json`, a renderer asking for the palette, the five signals, and the cover, the spectrum and resting when the visual's manifest says so, saying it resizes unless the manifest says otherwise, and carrying its settings and its previews.
 - `previews/`, the pictures the manifest lists, when it lists any.
 - `rox-three.js`, the host, the visual and three bundled into one file by `deno bundle`, so nothing is fetched when rox starts it.
 - `bin/rox-three`, the launcher. rox runs it with the bundle's full path and finds it in the package's `bin/` first. It runs Deno with `--cached-only --no-remote --no-npm --no-config`, the network denied, reading its own folder, the `ROX_` variables and FFI.
 
-`tools/package.ts` takes a path to a visual anywhere and `--id` for the package's id, and writes into the working folder's `dist/`, so another repo can package its own visual with a copy of this one.
+`tools/pack.ts` packs the folder by rox's archive rules: every file but the three the OS writes, entries sorted by name, each deflated and stamped 1980-01-01 with its Unix mode, and no directory entries. The same folder packs to the same bytes on every run. It refuses what rox's own packer refuses, with rox's reason: a link, a name that isn't UTF-8 or that rox refuses, two names that differ only by case, and a renderer under a plugin's names. Its compressed bytes differ from `roxctl renderer pack`'s, since rox deflates with another library.
+
+`rox --check dist/rox-three-field.roxr` reads the file as installing it would, without opening a window, and prints what its enable card would say as JSON. The renderer loads only with `deno` on its PATH.
+
+`tools/package.ts` takes a path to a visual anywhere, `--id` for the package's id and `--version` for its version, which is `version` in the working folder's `deno.json` when left out. It writes into the working folder's `dist/`, so another repo can package its own visual with a vendored copy (see Vendoring the host). `tools/pack.ts <folder> <file>` packs a folder made another way.
 
 FFI is how the host maps rox's shared memory, and a program with FFI can do anything its user can. Deno's permissions are no sandbox for this program.
 
 To install it:
 
-1. In rox, open Settings > Renderers and press Reveal Folder.
-2. Copy `dist/rox-three-field` into that folder. It lists on the Renderers page, switched off.
-3. Add a Renderer panel (an empty window offers one, and the Panels menu in design mode lists it under Visualizers), press Pick a Renderer and pick Three Field. Its card says what it gets. Switch On starts it, and rox offers to add the signals it follows.
+1. In rox, open Settings > Renderers, press Install and pick `dist/rox-three-field.roxr`, or drop the file on rox's window. It lists on the Renderers page, switched off.
+2. Add a Renderer panel (an empty window offers one, and the Panels menu in design mode lists it under Visualizers), press Pick a Renderer and pick Three Field. Its card says what it gets. Switch On starts it, and rox offers to add the signals it follows.
 
 Or on a canvas, in design mode: right-click the stage and pick Add Render Target > Three Field.
 
-The packages folder has to be on a filesystem that lets programs run. If the renderer stops with "deno: not found" in rox's log (F12 opens it), rox's PATH doesn't reach Deno: add the folder `deno` is in, which `dirname $(command -v deno)` prints, to Program Folders on the Renderers page.
+While you work on a visual, rox can run its folder instead: press Reveal Folder on the Renderers page and copy `dist/rox-three-field` into the renderers folder it opens.
+
+rox runs a renderer from its data folder, which has to be on a filesystem that lets programs run. If the renderer stops with "deno: not found" in rox's log (F12 opens it), rox's PATH doesn't reach Deno: add the folder `deno` is in, which `dirname $(command -v deno)` prints, to Program Folders on the Renderers page.
+
+## Vendoring the host
+
+A repo with a visual of its own keeps a copy of the host, so it builds without this repo beside it. Copy `src/`, `preview/` and `tools/` from a release's source into a folder of that repo, such as `vendor/rox-three/`, and give the repo a `deno.json` with the same `three` imports as this one. Then run the tools from the copy:
+
+```sh
+deno run --allow-read --allow-write=dist,.cache --allow-run=deno --allow-env \
+  vendor/rox-three/tools/package.ts visuals/pulse.ts --id pulse --version 1.0.0
+```
+
+That writes `dist/pulse/` and `dist/pulse.roxr` in that repo, bundled through its own `deno.json`. `preview/headless.ts` and `tools/shoot.ts` run from the copy the same way. A release's source is its tag, through `git archive v0.1.0` or the source archive GitHub attaches to the release.
+
+## Releases
+
+The version is `version` in `deno.json`, and the three example visuals are packaged at it. A release is a tag of `v` and that version:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`.github/workflows/release.yml` refuses a tag that isn't `deno.json`'s version, runs the tests, packages the three visuals and attaches `rox-three-hello.roxr`, `rox-three-bubbles.roxr`, `rox-three-field.roxr` and `SHA256SUMS` to the tag's release. `.github/workflows/check.yml` runs the formatting check, the type check and the tests on every pull request and every push to main.
 
 ## Costs
 
