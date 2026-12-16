@@ -49,7 +49,7 @@ rox --check dist/my-visual.roxr
 
 A bare name is a file in `visuals/`. The id defaults to `zealsprince-three-<name>`, the version to `version` in the working folder's `deno.json`, and `--author` to `zealsprince`. It writes `dist/<id>/` and packs it as `dist/<id>.roxr`. `rox --check` reads a package as installing it would and prints its enable card as JSON, and it loads the renderer only with `deno` on its PATH.
 
-The launcher runs Deno offline with the network denied, but it grants FFI to map rox's shared memory. A program with FFI can do anything its user can, so Deno's permissions are no sandbox here.
+The manifest names `deno` as the interpreter and its flags as the entry's `args` (`RUN_ARGS`, `tools/manifest.ts`), so rox starts Deno itself, in the package's folder. That's what lets it map the handles rox lends on Windows, which reach only the process rox starts. Deno runs offline with the network denied, but it's granted FFI to map rox's shared memory. A program with FFI can do anything its user can, so Deno's permissions are no sandbox here. The manifest needs a rox whose script entries take `args`.
 
 `deno run --allow-read --allow-write tools/pack.ts <folder> <file>` packs a folder made another way.
 
@@ -62,7 +62,8 @@ python3 tools/measure.py --standin ../rox/examples/renderers/standin.py \
   --seconds 30 --size 1920x1080 --spectrum --palette --cover dist/zealsprince-three-field
 python3 tools/measure.py --standin ../rox/examples/renderers/standin.py --seconds 60 \
   --resizes --spectrum --palette \
-  -- python3 tools/drive.py --seconds 60 -- dist/zealsprince-three-field/bin/rox-three "$PWD/dist/zealsprince-three-field/rox-three.js"
+  -- python3 tools/drive.py --seconds 60 -- deno run --allow-ffi --allow-read --allow-env --deny-net \
+  --v8-flags=--expose-gc "$PWD/dist/zealsprince-three-field/rox-three.js"
 ```
 
 ## Vendoring the host

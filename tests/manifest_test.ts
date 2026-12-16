@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "./assert.ts";
-import { MANIFEST, rendererJson } from "../tools/manifest.ts";
+import { ENV, MANIFEST, rendererJson, RUN_ARGS } from "../tools/manifest.ts";
 
 const info = (manifest: Record<string, unknown>) => ({
   id: "zealsprince-three-test",
@@ -44,7 +44,7 @@ Deno.test("the top level holds only the keys rox's manifest knows", () => {
     "programs",
     "version",
   ]);
-  assertEquals(json.entry, { script: { path: "rox-three.js", interpreter: "rox-three" } });
+  assertEquals(json.entry, { script: { path: "rox-three.js", interpreter: "deno", args: RUN_ARGS } });
   assertEquals(MANIFEST, "renderer.json", "the name rox requires of a renderer's manifest");
 });
 
@@ -94,4 +94,17 @@ Deno.test("the package declares the runtime it needs, and a licence only when gi
 
   const licensed = rendererJson({ ...info({}), license: "MIT OR Apache-2.0" });
   assertEquals((licensed.meta as Record<string, unknown>).license, "MIT OR Apache-2.0");
+});
+
+Deno.test("deno runs the bundle offline, from the package's folder, with no network", () => {
+  assertEquals(RUN_ARGS[0], "run");
+  for (const flag of ["--cached-only", "--no-remote", "--no-prompt", "--deny-net", "--allow-read=."]) {
+    assertEquals(RUN_ARGS.includes(flag), true, flag);
+  }
+  assertEquals(RUN_ARGS.some((arg) => arg.startsWith("--allow-net") || arg === "--allow-all"), false);
+  assertEquals(RUN_ARGS.find((arg) => arg.startsWith("--allow-env=")), `--allow-env=${ENV.join(",")}`);
+
+  // rox refuses more than 32 arguments, or one past 256 characters.
+  assertEquals(RUN_ARGS.length <= 32, true);
+  assertEquals(RUN_ARGS.every((arg) => arg.length <= 256), true);
 });
