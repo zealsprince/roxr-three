@@ -35,6 +35,7 @@ Deno.test("hello, with and without a cover or a spectrum, and with a texture thi
     settings: null,
     cover: null,
     spectrum: null,
+    maxFps: null,
   };
   assertEquals(parse(GUIDE.hello), plain);
   assertEquals(parse(GUIDE.helloCover), {
@@ -43,6 +44,31 @@ Deno.test("hello, with and without a cover or a spectrum, and with a texture thi
   });
   assertEquals(parse(GUIDE.helloSpectrum), { ...plain, spectrum: { fd: 4, handle: null, bytes: 4096 } });
   assertEquals(parse(GUIDE.helloTexture), { ...plain, width: 1920, height: 1080 });
+});
+
+// Copied from rox's examples/renderers/hello, which rox holds its own code to.
+Deno.test("hello reads as each system writes it, and as a rox from later might", async () => {
+  for (const system of ["linux", "macos", "windows", "later"]) {
+    const text = await Deno.readTextFile(new URL(`hello/${system}.jsonl`, import.meta.url));
+
+    for (const line of text.trim().split("\n")) {
+      const hello = parse(line);
+      if (hello.type !== "hello") throw new Error(`${system}: ${line}`);
+      assertEquals(hello.width > 0 && hello.height > 0, true, line);
+
+      if (hello.cover === null) continue;
+      const { fd, handle } = hello.cover;
+      assertEquals(system === "windows" ? fd : handle, null, line);
+      assertEquals(hello.maxFps, 30, line);
+    }
+  }
+});
+
+Deno.test("the limit moves in a line of its own, and null lifts it", () => {
+  assertEquals(parse('{"max_fps":15}'), { type: "maxFps", fps: 15 });
+  for (const line of ['{"max_fps":null}', '{"max_fps":0}', '{"max_fps":"a"}']) {
+    assertEquals(parse(line), { type: "maxFps", fps: null }, line);
+  }
 });
 
 Deno.test("hello from a rox that resizes names the mapping under frames, and the settings", () => {
