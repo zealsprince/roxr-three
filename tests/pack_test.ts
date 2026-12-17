@@ -121,6 +121,11 @@ Deno.test("a link or two names that differ only by case are refused", async () =
   assert(why.includes("symlink"), why);
 
   const cased = await scratch("case", { "a.txt": "one", "A.TXT": "two" });
+
+  // A default macOS volume and Windows fold the two onto one file, so there the case can't be made.
+  const made = [...Deno.readDirSync(`${cased}/src`)].length;
+  if (made < 2) return;
+
   const caseWhy = await refusal(entriesOf(`${cased}/src`));
   assert(caseWhy.includes("only by case"), caseWhy);
 });
