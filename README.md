@@ -11,7 +11,7 @@ rox-three is a host for writing renderers for [rox](https://github.com/zealsprin
 ## Requirements
 
 - [Deno](https://deno.com) 2.8 or later, on rox's PATH or in a folder listed under Program Folders on rox's Renderers settings page.
-- A graphics driver: Vulkan on Linux, Direct3D 12 on Windows. On NixOS the Vulkan loader has to come from the environment rox starts in, such as this repo's dev shell.
+- A graphics driver: Vulkan on Linux, Metal on macOS, Direct3D 12 on Windows. On NixOS the Vulkan loader has to come from the environment rox starts in, such as this repo's dev shell.
 - ffmpeg and Python 3, for the preview tools.
 
 `nix develop` gives you all of them.
