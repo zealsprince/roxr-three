@@ -76,8 +76,8 @@ The API is in [docs/reference.md](docs/reference.md), and the preview, packaging
 A release is a tag of `v` and the `version` in `deno.json`:
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 The release workflow refuses a tag that doesn't match, runs the tests, and attaches the three example packages and `SHA256SUMS` to the release.
